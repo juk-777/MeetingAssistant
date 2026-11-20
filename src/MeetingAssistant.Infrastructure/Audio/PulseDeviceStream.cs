@@ -57,9 +57,9 @@ internal sealed class PulseDeviceStream : IDeviceStream, IDisposable
     public WaveFormat Format => DeviceFormat;
 
     /// <summary>
-    /// Открывает устройство канала: «Я» — микрофон, «Собеседники» — монитор устройства вывода.
+    /// Открывает устройство канала: «Я» — микрофон, «Собеседники» — монитор устройства вывода; источник — по имени на
+    /// сервере, <see langword="null"/> — устройство по умолчанию.
     /// </summary>
-    /// <param name="source">Имя источника на сервере; <see langword="null"/> — устройство по умолчанию.</param>
     public static Result<PulseDeviceStream> Open(Channel channel, string? source, IPulseSimple pulse, TimeProvider time)
     {
         (string device, string name) = (channel, source) switch
