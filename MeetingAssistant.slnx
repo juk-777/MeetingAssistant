@@ -189,6 +189,7 @@
     <Project Path="src/MeetingAssistant.Application/MeetingAssistant.Application.csproj" />
     <Project Path="src/MeetingAssistant.Infrastructure/MeetingAssistant.Infrastructure.csproj" />
     <Project Path="src/MeetingAssistant.Cli/MeetingAssistant.Cli.csproj" />
+    <Project Path="src/MeetingAssistant.Desktop/MeetingAssistant.Desktop.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <File Path="tests/Directory.Build.props" />
@@ -196,5 +197,6 @@
     <Project Path="tests/MeetingAssistant.Domain.UnitTests/MeetingAssistant.Domain.UnitTests.csproj" />
     <Project Path="tests/MeetingAssistant.Application.UnitTests/MeetingAssistant.Application.UnitTests.csproj" />
     <Project Path="tests/MeetingAssistant.Infrastructure.IntegrationTests/MeetingAssistant.Infrastructure.IntegrationTests.csproj" />
+    <Project Path="tests/MeetingAssistant.Desktop.UnitTests/MeetingAssistant.Desktop.UnitTests.csproj" />
   </Folder>
 </Solution>

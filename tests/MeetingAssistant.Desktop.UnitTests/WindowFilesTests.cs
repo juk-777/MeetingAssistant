@@ -1,0 +1,79 @@
+using MeetingAssistant.Desktop.Form;
+using MeetingAssistant.Infrastructure.Audio;
+using Shouldly;
+
+namespace MeetingAssistant.Desktop.UnitTests;
+
+public sealed class WindowFilesTests : IDisposable
+{
+    private readonly string _directory = Directory.CreateTempSubdirectory("ma-window-").FullName;
+
+    public void Dispose() => Directory.Delete(_directory, recursive: true);
+
+    [Fact]
+    public void SettingsFile_WhenWrittenThenRead_ReturnsSameSettings()
+    {
+        var file = new WindowSettingsFile(Path.Combine(_directory, "nested", WindowSettingsFile.FileName));
+        var settings = new WindowSettings(new RememberedDevice("mic", "Гарнитура"), new RememberedDevice("out", "Динамики"), true);
+
+        file.Write(settings);
+
+        file.Read().ShouldBe(settings);
+    }
+
+    [Fact]
+    public void SettingsFile_WhenMissing_ReadsDefaults()
+    {
+        new WindowSettingsFile(Path.Combine(_directory, WindowSettingsFile.FileName)).Read().ShouldBe(WindowSettings.Defaults);
+    }
+
+    [Fact]
+    public void SettingsFile_WhenUnreadable_ReadsDefaults()
+    {
+        string path = Path.Combine(_directory, WindowSettingsFile.FileName);
+        File.WriteAllText(path, "{ не json");
+
+        new WindowSettingsFile(path).Read().ShouldBe(WindowSettings.Defaults);
+    }
+
+    [Fact]
+    public void SettingsFile_WhenFieldMissing_ReadsItAsDefault()
+    {
+        string path = Path.Combine(_directory, WindowSettingsFile.FileName);
+        File.WriteAllText(path, """{ "notify": true }""");
+
+        new WindowSettingsFile(path).Read().ShouldBe(new WindowSettings(null, null, true));
+    }
+
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    public void MarkNotify_WritesMarkOnlyWhenEnabled(bool enabled, bool expected)
+    {
+        MeetingMarkers.MarkNotify(_directory, enabled);
+
+        File.Exists(Path.Combine(_directory, MeetingMarkers.Notify)).ShouldBe(expected);
+    }
+
+    [Fact]
+    public void MarkClosed_WhenNotStarted_WritesMark()
+    {
+        MeetingMarkers.MarkClosed(_directory, Form());
+
+        File.Exists(Path.Combine(_directory, MeetingMarkers.WindowClosed)).ShouldBeTrue();
+    }
+
+    [Fact]
+    public void MarkClosed_WhenStarted_WritesNothing()
+    {
+        RecordingForm form = Form();
+        form.MarkStarted();
+
+        MeetingMarkers.MarkClosed(_directory, form);
+
+        File.Exists(Path.Combine(_directory, MeetingMarkers.WindowClosed)).ShouldBeFalse();
+    }
+
+    private static RecordingForm Form() =>
+        new(new WindowArguments("встреча", null, null), WindowSettings.Defaults, new AudioDeviceList([], []));
+}

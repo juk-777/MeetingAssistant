@@ -1,0 +1,32 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <!-- Оконная программа: в Windows без консоли рядом с окном. -->
+    <OutputType>WinExe</OutputType>
+    <AssemblyName>meeting-window</AssemblyName>
+    <RootNamespace>MeetingAssistant.Desktop</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Avalonia" />
+    <PackageReference Include="Avalonia.Desktop" />
+    <PackageReference Include="Avalonia.Themes.Fluent" />
+    <PackageReference Include="Avalonia.Fonts.Inter" />
+    <PackageReference Include="Microsoft.Extensions.Hosting" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Настройки общие с meeting: обе программы лежат в одном каталоге и читают один файл. -->
+    <None Include="../MeetingAssistant.Cli/appsettings.json" Link="appsettings.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../MeetingAssistant.Application/MeetingAssistant.Application.csproj" />
+    <ProjectReference Include="../MeetingAssistant.Infrastructure/MeetingAssistant.Infrastructure.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="MeetingAssistant.Desktop.UnitTests" />
+  </ItemGroup>
+
+</Project>

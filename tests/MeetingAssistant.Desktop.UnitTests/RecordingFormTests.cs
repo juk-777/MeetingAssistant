@@ -1,0 +1,108 @@
+using MeetingAssistant.Desktop.Form;
+using MeetingAssistant.Infrastructure.Audio;
+using Shouldly;
+
+namespace MeetingAssistant.Desktop.UnitTests;
+
+public sealed class RecordingFormTests
+{
+    private static readonly AudioDevice Headset = new("headset-id", "Гарнитура", false, true);
+    private static readonly AudioDevice Builtin = new("builtin-id", "Встроенный микрофон", true, false);
+    private static readonly AudioDevice Speakers = new("speakers-id", "Динамики", true, true);
+
+    private static readonly AudioDeviceList Devices = new([Builtin, Headset], [Speakers]);
+
+    private static readonly WindowArguments NoArguments = new(null, null, null);
+
+    [Fact]
+    public void Constructor_WhenRememberedDeviceActive_SelectsIt()
+    {
+        var settings = new WindowSettings(new RememberedDevice("headset-id", "Гарнитура"), null, false);
+
+        var form = new RecordingForm(NoArguments, settings, Devices);
+
+        form.Microphone.Id.ShouldBe("headset-id");
+        form.Microphones.Missing.ShouldBeNull();
+    }
+
+    [Fact]
+    public void Constructor_WhenRememberedDeviceGone_SelectsDefaultAndNamesMissing()
+    {
+        var settings = new WindowSettings(new RememberedDevice("gone-id", "Старая гарнитура"), null, false);
+
+        var form = new RecordingForm(NoArguments, settings, Devices);
+
+        form.Microphone.Id.ShouldBeNull();
+        form.Microphones.Missing.ShouldNotBeNull().ShouldContain("Старая гарнитура");
+    }
+
+    [Fact]
+    public void Constructor_WhenNothingRemembered_SelectsDefaultNamingCurrentDevice()
+    {
+        var form = new RecordingForm(NoArguments, WindowSettings.Defaults, Devices);
+
+        form.Microphone.Id.ShouldBeNull();
+        form.Microphone.Label.ShouldContain("Встроенный микрофон");
+        form.Microphones.Options.Select(option => option.Id).ShouldBe([null, "builtin-id", "headset-id"]);
+    }
+
+    [Fact]
+    public void Options_MarkBothWindowsDefaults()
+    {
+        var form = new RecordingForm(NoArguments, WindowSettings.Defaults, Devices);
+
+        DeviceOption speakers = form.SystemSounds.Options.Single(option => option.Id == "speakers-id");
+        speakers.Label.ShouldContain("по умолчанию");
+        speakers.Label.ShouldContain("связь по умолчанию");
+    }
+
+    [Fact]
+    public void Choice_WhenDefaultSelected_PassesNoIdRatherThanCurrentDevice()
+    {
+        var form = new RecordingForm(NoArguments, WindowSettings.Defaults, Devices);
+
+        form.Choice.ShouldBe(DeviceChoice.Defaults);
+        form.Remembered.Microphone.ShouldBeNull();
+    }
+
+    [Fact]
+    public void Choice_WhenDeviceSelected_PassesItsIdAndRemembersIt()
+    {
+        var form = new RecordingForm(NoArguments, WindowSettings.Defaults, Devices);
+        form.Microphone = form.Microphones.Options.Single(option => option.Id == "headset-id");
+        form.Notify = true;
+
+        form.Choice.ShouldBe(new DeviceChoice("headset-id", null));
+        form.Remembered.ShouldBe(new WindowSettings(new RememberedDevice("headset-id", "Гарнитура"), null, true));
+    }
+
+    [Fact]
+    public void Glossary_ComesOnlyFromArguments()
+    {
+        new RecordingForm(NoArguments, WindowSettings.Defaults, Devices).Glossary.ShouldBeNull();
+        new RecordingForm(new WindowArguments("встреча", "/tmp/terms.txt", null), WindowSettings.Defaults, Devices)
+            .Glossary.ShouldBe("/tmp/terms.txt");
+    }
+
+    [Theory]
+    [InlineData(false, "встреча", false)]
+    [InlineData(true, "", false)]
+    [InlineData(true, "  ", false)]
+    [InlineData(true, "встреча", true)]
+    public void CanStart_NeedsLoadedModelAndName(bool ready, string name, bool expected)
+    {
+        var form = new RecordingForm(NoArguments, WindowSettings.Defaults, Devices) { Ready = ready, Name = name };
+
+        form.CanStart.ShouldBe(expected);
+    }
+
+    [Fact]
+    public void CanStart_WhenAlreadyStarted_IsFalse()
+    {
+        var form = new RecordingForm(NoArguments, WindowSettings.Defaults, Devices) { Ready = true, Name = "встреча" };
+
+        form.MarkStarted();
+
+        form.CanStart.ShouldBeFalse();
+    }
+}

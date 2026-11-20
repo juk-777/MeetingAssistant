@@ -15,6 +15,7 @@ public sealed class DependencyRuleTests
     private const string ApplicationNamespace = "MeetingAssistant.Application";
     private const string InfrastructureNamespace = "MeetingAssistant.Infrastructure";
     private const string CliNamespace = "MeetingAssistant.Cli";
+    private const string DesktopNamespace = "MeetingAssistant.Desktop";
     private const string DomainNamespace = "MeetingAssistant.Domain";
 
     private static readonly string[] ExternalAudioAndSpeech = ["NAudio", "SherpaOnnx"];
@@ -25,35 +26,42 @@ public sealed class DependencyRuleTests
     private static readonly Assembly InfrastructureAssembly = typeof(Infrastructure.DependencyInjection).Assembly;
     // Типы точки входа внутренние: сборка — по имени исполняемого файла.
     private static readonly Assembly CliAssembly = Assembly.Load("meeting");
+    private static readonly Assembly DesktopAssembly = Assembly.Load("meeting-window");
 
     [Fact]
     public void SharedKernel_WhenInspected_DependsOnNoOtherLayer()
     {
-        AssertNoDependency(SharedKernelAssembly, DomainNamespace, ApplicationNamespace, InfrastructureNamespace, CliNamespace);
+        AssertNoDependency(SharedKernelAssembly, DomainNamespace, ApplicationNamespace, InfrastructureNamespace, CliNamespace, DesktopNamespace);
     }
 
     [Fact]
     public void Domain_WhenInspected_DependsOnlyOnSharedKernel()
     {
-        AssertNoDependency(DomainAssembly, [ApplicationNamespace, InfrastructureNamespace, CliNamespace, .. ExternalAudioAndSpeech]);
+        AssertNoDependency(DomainAssembly, [ApplicationNamespace, InfrastructureNamespace, CliNamespace, DesktopNamespace, .. ExternalAudioAndSpeech]);
     }
 
     [Fact]
     public void Application_WhenInspected_DoesNotKnowInfrastructureOrEntryPoint()
     {
-        AssertNoDependency(ApplicationAssembly, [InfrastructureNamespace, CliNamespace, .. ExternalAudioAndSpeech]);
+        AssertNoDependency(ApplicationAssembly, [InfrastructureNamespace, CliNamespace, DesktopNamespace, .. ExternalAudioAndSpeech]);
     }
 
     [Fact]
     public void Infrastructure_WhenInspected_DoesNotKnowEntryPoint()
     {
-        AssertNoDependency(InfrastructureAssembly, CliNamespace);
+        AssertNoDependency(InfrastructureAssembly, CliNamespace, DesktopNamespace);
     }
 
     [Fact]
     public void Cli_WhenInspected_DoesNotKnowAudioOrSpeechLibraries()
     {
-        AssertNoDependency(CliAssembly, ExternalAudioAndSpeech);
+        AssertNoDependency(CliAssembly, [DesktopNamespace, .. ExternalAudioAndSpeech]);
+    }
+
+    [Fact]
+    public void Desktop_WhenInspected_DoesNotKnowCliOrAudioOrSpeechLibraries()
+    {
+        AssertNoDependency(DesktopAssembly, [CliNamespace, .. ExternalAudioAndSpeech]);
     }
 
     private static void AssertNoDependency(Assembly assembly, params string[] forbidden)
