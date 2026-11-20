@@ -1510,6 +1510,17 @@ linuxstart_WhenWindowClosedWithoutStart_ExitsWithCode5() {
     [ $((SECONDS - started)) -lt 10 ] || { echo "ждал срок"; return 1; }
 }
 
+linuxstart_WhenStaleClosedMarkLeft_RemovesItAndWaitsForMeeting() {
+    linux_installed || return 1
+    new_meeting
+    current_json "$work/start.next" new "$meeting"
+    mkdir -p "$work/linux-root"
+    touch "$work/linux-root/window-closed"
+    local got
+    got=$(MEETING_START_TIMEOUT=5 linux_skill "$work/stub-none" meeting-start 'x') || return 1
+    [ "$got" = "$meeting" ] || { echo "получено: $got"; return 1; }
+}
+
 # Окно без дисплея выходит с отказом сразу: его строка доходит до сессии без ожидания срока.
 linuxstart_WhenWindowFailsToOpen_RefusesWithItsReasonWithoutWaiting() {
     linux_installed || return 1
