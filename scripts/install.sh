@@ -164,7 +164,9 @@ else
     mkdir -p "$staging"
     tar -xzf "$archive" -C "$staging"
 fi
-[ -x "$staging/meeting" ] || fail "В сборке нет исполняемого meeting: установленное не тронуто."
+for program in meeting meeting-window; do
+    [ -x "$staging/$program" ] || fail "В сборке нет исполняемого $program: установленное не тронуто."
+done
 
 # 2. Модели — тоже до замены app: отказ при загрузке или распаковке оставляет установленное как было.
 source_models=

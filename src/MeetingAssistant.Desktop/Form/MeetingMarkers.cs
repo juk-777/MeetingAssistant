@@ -23,9 +23,12 @@ internal static class MeetingMarkers
         }
     }
 
-    public static void MarkClosed(string meetingsRoot, RecordingForm form)
+    /// <summary>
+    /// Окно закрывается: без старта — отметка в корне встреч, если корень известен и абсолютен.
+    /// </summary>
+    public static void MarkClosed(string? meetingsRoot, bool started)
     {
-        if (!form.Started && Directory.Exists(meetingsRoot))
+        if (!started && !string.IsNullOrEmpty(meetingsRoot) && Path.IsPathFullyQualified(meetingsRoot) && Directory.Exists(meetingsRoot))
         {
             File.WriteAllBytes(Path.Combine(meetingsRoot, WindowClosed), []);
         }

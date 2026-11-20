@@ -66,7 +66,7 @@ while [ $# -gt 0 ]; do
             shift
             if [ $# -gt 0 ] && [[ $1 =~ ^[0-9]+$ ]]; then monitor=$1; shift; fi
             ;;
-        -*) echo "Ключ «$1» не знаю. $usage" >&2; exit 2 ;;
+        --*) echo "Ключ «$1» не знаю. $usage" >&2; exit 2 ;;
         *) positional+=("$1"); shift ;;
     esac
 done

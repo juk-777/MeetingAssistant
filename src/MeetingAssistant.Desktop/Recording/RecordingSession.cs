@@ -66,6 +66,11 @@ internal sealed class RecordingSession : IDisposable
             host.Dispose();
             return Result.Failure<RecordingSession>(new Error(SettingsInvalidCode, string.Join(Environment.NewLine, exception.Failures)));
         }
+        catch
+        {
+            host.Dispose();
+            throw;
+        }
 
         return Result.Success(new RecordingSession(host));
     }
@@ -127,11 +132,23 @@ internal sealed class RecordingSession : IDisposable
         }
 
         string meetingDirectory = Path.GetDirectoryName(capture.AudioFile) ?? MeetingsRoot;
-        MeetingMarkers.MarkNotify(meetingDirectory, form.Notify);
+        string? warning = null;
+
+        try
+        {
+            MeetingMarkers.MarkNotify(meetingDirectory, form.Notify);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            // Встреча уже идёт: без отметки она записывается, только без уведомлений.
+            warning = $"Уведомления не включились: {exception.Message}";
+        }
+
         form.MarkStarted();
 
         IAudioSource source = capture.RecordToMeeting(new LevelMeterAudioSource(devices.Value.Source, Progress));
-        return Result.Success(new StartedRecording(source, screen, devices.Value.Microphone, devices.Value.SystemSound, meetingDirectory));
+        return Result.Success(
+            new StartedRecording(source, screen, devices.Value.Microphone, devices.Value.SystemSound, meetingDirectory, warning));
     }
 
     /// <summary>
@@ -156,9 +173,11 @@ internal sealed class RecordingSession : IDisposable
 /// <param name="Microphone">Устройство «Я».</param>
 /// <param name="SystemSound">Устройство «Собеседников».</param>
 /// <param name="Directory">Каталог встречи.</param>
+/// <param name="Warning">Что не удалось, хотя запись идёт; <see langword="null"/> — всё удалось.</param>
 internal sealed record StartedRecording(
     IAudioSource Source,
     IScreenSource? Screen,
     string Microphone,
     string SystemSound,
-    string Directory);
+    string Directory,
+    string? Warning);

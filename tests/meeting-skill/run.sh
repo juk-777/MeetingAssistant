@@ -1232,13 +1232,17 @@ linuxsetup_home() {
         "$models/$(grep -oP '^whisper_file=\K\S+' "$repo/scripts/install.sh")"
 }
 
-# linuxsetup_release <версия> [тело заглушки]: архив с заглушкой meeting и его сумма. Без тела заглушка на любой
-# вызов печатает версию.
+# linuxsetup_release <версия> [тело заглушки] [без окна]: архив с заглушками meeting и meeting-window и его сумма. Без
+# тела заглушка meeting на любой вызов печатает версию; третий аргумент — архив без окна записи.
 linuxsetup_release() {
     local stage="$work/release-stage"
     rm -rf "$stage" "$work/release" && mkdir -p "$stage" "$work/release"
     printf '#!/usr/bin/env bash\n%s\n' "${2:-echo $1}" > "$stage/meeting"
     chmod +x "$stage/meeting"
+    if [ -z "${3:-}" ]; then
+        printf '#!/usr/bin/env bash\nexit 0\n' > "$stage/meeting-window"
+        chmod +x "$stage/meeting-window"
+    fi
     tar -czf "$work/release/meeting-linux-x64.tar.gz" -C "$stage" .
     (cd "$work/release" && sha256sum meeting-linux-x64.tar.gz > meeting-linux-x64.tar.gz.sha256)
 }
@@ -1277,6 +1281,19 @@ linuxsetup_WhenRepeatedWithNewRelease_ReplacesAppKeepsRootAndOneBlock() {
     [ "$(linuxsetup_profile Storage__MeetingsRoot)" = "$work/встречи с пробелом" ] ||
         { echo "корень встреч: '$(linuxsetup_profile Storage__MeetingsRoot)'"; return 1; }
     [ "$(grep -c '^# >>> meeting-assistant >>>$' "$home/.profile")" = 1 ] || { cat "$home/.profile"; return 1; }
+}
+
+linuxsetup_WhenReleaseHasNoWindow_RefusesAndKeepsInstalledApp() {
+    linuxsetup_home
+    linuxsetup_release 1.0.0
+    linuxsetup_run || { cat "$work/setup.log"; return 1; }
+    linuxsetup_release 2.0.0 '' без-окна
+    if linuxsetup_run; then
+        echo "отказа нет"
+        return 1
+    fi
+    grep -q 'нет исполняемого meeting-window' "$work/setup.log" || { cat "$work/setup.log"; return 1; }
+    [ "$("$home/.local/share/meeting-assistant/app/meeting")" = 1.0.0 ] || { echo "app заменён"; return 1; }
 }
 
 linuxsetup_WhenArchiveChecksumWrong_RefusesAndKeepsInstalledApp() {
@@ -1642,6 +1659,28 @@ linuxrefine_WhenNoTerminal_RefusesWithCommandToRun() {
     grep -qF "$home/.local/share/meeting-assistant/app/meeting refine" "$work/refine.err" ||
         { cat "$work/refine.err"; return 1; }
     [ ! -f "$work/linux-meeting.args" ] || { echo "meeting запущен"; return 1; }
+}
+
+linuxrefine_WhenModelsNotSet_ExitsAsNotInstalledWithoutWindow() {
+    linux_installed || return 1
+    finished_linux_meeting
+    sed -i '/^export Speech__ModelsDirectory=/d' "$home/.profile"
+    stub_terminal "$work/stub-term" xterm -e
+    local code=0
+    linux_skill "$work/stub-term" meeting-refine "$meeting" > /dev/null 2>&1 || code=$?
+    [ "$code" -eq 3 ] || { echo "код: $code"; return 1; }
+    [ ! -f "$work/terminal.used" ] || { echo "окно открыто"; return 1; }
+}
+
+linuxrefine_WhenAppNotInstalled_ExitsAsNotInstalledWithoutWindow() {
+    linux_installed || return 1
+    finished_linux_meeting
+    rm "$home/.local/share/meeting-assistant/app/meeting"
+    stub_terminal "$work/stub-term" xterm -e
+    local code=0
+    linux_skill "$work/stub-term" meeting-refine "$meeting" > /dev/null 2>&1 || code=$?
+    [ "$code" -eq 3 ] || { echo "код: $code"; return 1; }
+    [ ! -f "$work/terminal.used" ] || { echo "окно открыто"; return 1; }
 }
 
 linuxrefine_WhenTerminalFailsToOpen_Refuses() {

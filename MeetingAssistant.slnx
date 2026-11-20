@@ -9,6 +9,7 @@
     <File Path=".gitignore" />
     <File Path=".gitattributes" />
     <File Path="Directory.Build.props" />
+    <File Path="Directory.Build.targets" />
     <File Path="Directory.Packages.props" />
   </Folder>
   <Folder Name="/Solution Items/.claude-plugin/">

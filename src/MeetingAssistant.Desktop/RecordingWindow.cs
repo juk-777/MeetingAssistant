@@ -33,6 +33,7 @@ internal sealed class RecordingWindow : Window
     private CancellationTokenSource? _recording;
     private Task? _recordingTask;
     private bool _closingAfterStop;
+    private bool _recordingFinished;
 
     public RecordingWindow(WindowArguments arguments, string? argumentsError)
     {
@@ -45,13 +46,31 @@ internal sealed class RecordingWindow : Window
 
         _content.Children.Add(_status);
         _status.Text = "Загрузка настроек…";
-        Opened += async (_, _) => await Prepare();
+        Opened += async (_, _) => await Guarded(Prepare);
         Closing += OnClosing;
     }
 
     private static TextBlock Note() => new() { TextWrapping = TextWrapping.Wrap, Opacity = 0.75 };
 
     private static TextBlock Label(string text) => new() { Text = text, FontWeight = FontWeight.SemiBold };
+
+    /// <summary>
+    /// Исключение обработчика окна — текстом в окне, а не падением: оконная программа Windows исчезла бы без следа, а
+    /// <c>meeting-start</c> ждал бы встречу до срока.
+    /// </summary>
+    private async Task Guarded(Func<Task> handler)
+    {
+        try
+        {
+            await handler();
+        }
+#pragma warning disable CA1031 // граница обработчика окна: любой отказ показывается человеку
+        catch (Exception exception)
+#pragma warning restore CA1031
+        {
+            _status.Text = $"Сбой: {exception.Message}";
+        }
+    }
 
     private async Task Prepare()
     {
@@ -64,7 +83,8 @@ internal sealed class RecordingWindow : Window
         }
 
         _session = built.Value;
-        Result<AudioDeviceList> devices = _session.Devices();
+        RecordingSession session = _session;
+        Result<AudioDeviceList> devices = await Task.Run(session.Devices);
         _form = new RecordingForm(_arguments, _settings.Read(), devices.IsSuccess ? devices.Value : new AudioDeviceList([], []));
         ShowForm(_form, devices.IsFailure ? Describe(devices.Error) : null);
         _status.Text = "Загрузка модели распознавания…";
@@ -116,7 +136,7 @@ internal sealed class RecordingWindow : Window
         var notify = new CheckBox { Content = "Всплывающие уведомления подсказок", IsChecked = form.Notify };
         notify.IsCheckedChanged += (_, _) => form.Notify = notify.IsChecked == true;
 
-        _start.Click += async (_, _) => await Start();
+        _start.Click += async (_, _) => await Guarded(Start);
 
         _content.Children.Add(Label("Встреча"));
         _content.Children.Add(name);
@@ -194,7 +214,14 @@ internal sealed class RecordingWindow : Window
 
         _start.IsEnabled = false;
         _status.Text = "Открываю устройства…";
-        _settings.Write(_form.Remembered);
+        try
+        {
+            _settings.Write(_form.Remembered);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            // Как и при чтении: настройки окна не стоят отказа в записи.
+        }
 
         Result<StartedRecording> started = await _session.Start(_form, CancellationToken.None);
 
@@ -230,7 +257,7 @@ internal sealed class RecordingWindow : Window
         _content.Children.Add(lines);
         _content.Children.Add(stop);
         _content.Children.Add(_status);
-        _status.Text = "Идёт запись.";
+        _status.Text = started.Warning is null ? "Идёт запись." : $"Идёт запись. {started.Warning}";
 
         var clock = Stopwatch.StartNew();
         var timer = new DispatcherTimer { Interval = ProgressInterval };
@@ -266,6 +293,7 @@ internal sealed class RecordingWindow : Window
     {
         (Result result, string summary) = await Task.Run(() => session.Record(started.Source, started.Screen, stopping), CancellationToken.None);
 
+        _recordingFinished = true;
         timer.Stop();
         stop.IsEnabled = false;
         _status.Text = result.IsSuccess ? $"Запись закончилась.\n{summary}" : $"{Describe(result.Error)}\n{summary}";
@@ -282,7 +310,7 @@ internal sealed class RecordingWindow : Window
     /// </summary>
     private void OnClosing(object? sender, WindowClosingEventArgs e)
     {
-        if (_recordingTask is { IsCompleted: false })
+        if (_recordingTask is not null && !_recordingFinished)
         {
             e.Cancel = true;
             _closingAfterStop = true;
@@ -291,10 +319,10 @@ internal sealed class RecordingWindow : Window
             return;
         }
 
-        if (_form is not null && _session is not null)
-        {
-            MeetingMarkers.MarkClosed(_session.MeetingsRoot, _form);
-        }
+        // Окно, где приложение не собралось, тоже отмечается: корень встреч — из той же переменной, что у сессии.
+        MeetingMarkers.MarkClosed(
+            _session?.MeetingsRoot ?? Environment.GetEnvironmentVariable("Storage__MeetingsRoot"),
+            _form?.Started == true);
 
         _session?.Dispose();
         _recording?.Dispose();

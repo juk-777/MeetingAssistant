@@ -104,8 +104,8 @@ Desktop. Мутации убиты:
 **Окно Avalonia** связывает логику этапа 2 с элементами.
 - **При открытии** окно в фоне собирает хост тем же `AddApplication()` / `AddInfrastructure()` и грузит модель. Отказ
   загрузки — текстом в форме.
-- **«Старт»:** запись `window.json` → `ILiveCapture.Open(выбор)` → экран (`ScreenCapture.Open`, если `--screen`) →
-  начало встречи → отметка `notify` при включённой галке → `IMeetingRecorder.Record`. Любой отказ — текстом, форма
+- **«Старт»:** запись `window.json` → словарь → экран (`ScreenCapture.Open`, если `--screen`) →
+  `ILiveCapture.Open(выбор)` → начало встречи → отметка `notify` при включённой галке → `IMeetingRecorder.Record`. Любой отказ — текстом, форма
   снова доступна.
 - **Ход записи:**
   - время;

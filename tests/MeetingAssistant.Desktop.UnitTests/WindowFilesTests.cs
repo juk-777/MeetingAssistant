@@ -58,9 +58,25 @@ public sealed class WindowFilesTests : IDisposable
     [Fact]
     public void MarkClosed_WhenNotStarted_WritesMark()
     {
-        MeetingMarkers.MarkClosed(_directory, Form());
+        MeetingMarkers.MarkClosed(_directory, Form().Started);
 
         File.Exists(Path.Combine(_directory, MeetingMarkers.WindowClosed)).ShouldBeTrue();
+    }
+
+    [Fact]
+    public void MarkClosed_WhenRootUnknown_DoesNotFail()
+    {
+        Should.NotThrow(() => MeetingMarkers.MarkClosed(null, started: false));
+    }
+
+    [Fact]
+    public void SettingsFile_ForUser_LivesOutsideInstallDirectory()
+    {
+        string path = WindowSettingsFile.ForUser().Path;
+
+        Path.IsPathFullyQualified(path).ShouldBeTrue();
+        path.ShouldNotStartWith(AppContext.BaseDirectory);
+        Path.GetFileName(path).ShouldBe(WindowSettingsFile.FileName);
     }
 
     [Fact]
@@ -69,7 +85,7 @@ public sealed class WindowFilesTests : IDisposable
         RecordingForm form = Form();
         form.MarkStarted();
 
-        MeetingMarkers.MarkClosed(_directory, form);
+        MeetingMarkers.MarkClosed(_directory, form.Started);
 
         File.Exists(Path.Combine(_directory, MeetingMarkers.WindowClosed)).ShouldBeFalse();
     }

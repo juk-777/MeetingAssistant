@@ -104,11 +104,11 @@ $consoleEncoding = [Console]::OutputEncoding
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
 
 try {
-    # Запущенный meeting держит файлы app: замена посреди встречи оборвала бы запись.
-    $running = @(Get-Process -Name meeting -ErrorAction SilentlyContinue |
+    # Запущенные meeting и окно записи держат файлы app: замена посреди встречи оборвала бы запись.
+    $running = @(Get-Process -Name meeting, meeting-window -ErrorAction SilentlyContinue |
         Where-Object { $_.Path -and $_.Path.StartsWith($app, [StringComparison]::OrdinalIgnoreCase) })
     if ($running.Count -gt 0) {
-        throw "Запущен meeting (PID $($running[0].Id)) — запись или уточнение встречи: остановите его — Ctrl+C в его окне — и повторите."
+        throw "Запущен $($running[0].ProcessName) (PID $($running[0].Id)) — запись или уточнение встречи: остановите его («Стоп» или закрытие окна записи, Ctrl+C в окне meeting) и повторите."
     }
 
     foreach ($leftover in $staging, $downloads) {
@@ -145,6 +145,9 @@ try {
         # Сумма — из того же релиза: защищает от порчи при загрузке, а не от подмены релиза.
         Assert-Sha256 $archive ((Get-Content $checksum -Raw) -split '\s+')[0] 'архив повреждён при загрузке.'
         Expand-Archive $archive $staging -Force
+    }
+    foreach ($program in 'meeting.exe', 'meeting-window.exe') {
+        if (-not (Test-Path (Join-Path $staging $program))) { throw "В сборке нет $program`: установленное не тронуто." }
     }
 
     # 2. Модели — тоже до замены app: отказ при загрузке или распаковке оставляет установленное как было.

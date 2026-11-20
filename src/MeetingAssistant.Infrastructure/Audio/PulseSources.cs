@@ -22,6 +22,10 @@ internal sealed unsafe partial class PulseSources : IPulseSources
     private const int ContextTerminated = 6;
     private const int OperationRunning = 0;
 
+    // Сервер, принявший соединение и замолчавший, не должен вешать окно записи: цикл крутится без блокировки до срока.
+    private static readonly TimeSpan ServerTimeout = TimeSpan.FromSeconds(5);
+    private static readonly TimeSpan IdlePause = TimeSpan.FromMilliseconds(5);
+
     // pa_server_info: четыре указателя, pa_sample_spec (12 байт) с выравниванием до 8, затем default_sink_name и
     // default_source_name.
     private const int DefaultSinkOffset = 48;
@@ -47,15 +51,24 @@ internal sealed unsafe partial class PulseSources : IPulseSources
 
         try
         {
-            if (ContextConnect(context, null, ContextNoAutospawn, 0) < 0 || !WaitReady(mainloop, context))
+            long deadline = Environment.TickCount64 + (long)ServerTimeout.TotalMilliseconds;
+
+            if (ContextConnect(context, null, ContextNoAutospawn, 0) < 0 || !WaitReady(mainloop, context, deadline))
             {
-                error = Describe(ContextErrno(context));
+                error = Environment.TickCount64 > deadline
+                    ? $"сервер звука не ответил за {ServerTimeout.TotalSeconds:0} с"
+                    : Describe(ContextErrno(context));
                 return false;
             }
 
             nint userdata = GCHandle.ToIntPtr(handle);
-            Wait(mainloop, ContextGetServerInfo(context, &OnServerInfo, userdata));
-            Wait(mainloop, ContextGetSourceInfoList(context, &OnSourceInfo, userdata));
+
+            if (!Wait(mainloop, ContextGetServerInfo(context, &OnServerInfo, userdata), deadline)
+                || !Wait(mainloop, ContextGetSourceInfoList(context, &OnSourceInfo, userdata), deadline))
+            {
+                error = $"сервер звука не отдал список устройств за {ServerTimeout.TotalSeconds:0} с";
+                return false;
+            }
 
             server = new PulseServer(collected.DefaultSource, collected.DefaultSink, collected.Sources);
             error = string.Empty;
@@ -70,7 +83,7 @@ internal sealed unsafe partial class PulseSources : IPulseSources
         }
     }
 
-    private static bool WaitReady(nint mainloop, nint context)
+    private static bool WaitReady(nint mainloop, nint context, long deadline)
     {
         while (true)
         {
@@ -81,25 +94,61 @@ internal sealed unsafe partial class PulseSources : IPulseSources
                 return true;
             }
 
-            if (state is ContextFailed or ContextTerminated || MainloopIterate(mainloop, 1, out _) < 0)
+            if (state is ContextFailed or ContextTerminated || !Iterate(mainloop, deadline))
             {
                 return false;
             }
         }
     }
 
-    private static void Wait(nint mainloop, nint operation)
+    /// <summary>
+    /// Ждёт конца запроса; <c>false</c> — срок вышел или цикл сломался.
+    /// </summary>
+    private static bool Wait(nint mainloop, nint operation, long deadline)
     {
         if (operation == 0)
         {
-            return;
+            return false;
         }
 
-        while (OperationGetState(operation) == OperationRunning && MainloopIterate(mainloop, 1, out _) >= 0)
+        bool done = true;
+
+        while (OperationGetState(operation) == OperationRunning)
         {
+            if (!Iterate(mainloop, deadline))
+            {
+                done = false;
+                break;
+            }
         }
 
         OperationUnref(operation);
+        return done;
+    }
+
+    /// <summary>
+    /// Шаг цикла без блокировки; нечего разбирать — короткая пауза. <c>false</c> — срок вышел или ошибка цикла.
+    /// </summary>
+    private static bool Iterate(nint mainloop, long deadline)
+    {
+        if (Environment.TickCount64 > deadline)
+        {
+            return false;
+        }
+
+        int dispatched = MainloopIterate(mainloop, 0, out _);
+
+        if (dispatched < 0)
+        {
+            return false;
+        }
+
+        if (dispatched == 0)
+        {
+            Thread.Sleep(IdlePause);
+        }
+
+        return true;
     }
 
     private static string Describe(int code) => Marshal.PtrToStringUTF8(StrError(code)) ?? $"ошибка {code}";
