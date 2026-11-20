@@ -1,28 +1,27 @@
 #!/usr/bin/env bash
-# Запуск записи встречи из сессии: meeting start в отдельном окне (Windows — через powershell.exe, Linux —
-# linux-window), затем каталог новой встречи.
+# Запуск записи встречи из сессии: окно записи meeting-window (имя, словарь и экран — в форму), затем каталог новой
+# встречи (docs/specs/2026-11-20-recording-window.md).
 #
-# Окно своё, а не фоновый процесс: в нём видны устройства и то, что запись идёт; остановка — Ctrl+C или закрытие
-# окна. Новая встреча узнаётся по current.json с другим id: прошлая встреча за новую не сойдёт, даже если запуск
-# не удался. Ждать — до MEETING_START_TIMEOUT секунд (умолчание 60: загрузка модели).
+# Устройства и уведомления человек выбирает в окне и жмёт «Старт», поэтому новую встречу ждём дольше, чем грузится
+# модель: до MEETING_START_TIMEOUT секунд (умолчание 300). Новая встреча узнаётся по current.json с другим id: прошлая
+# за новую не сойдёт. Окно, закрытое без старта, кладёт в корень встреч window-closed — тогда выход сразу, кодом 5;
+# прошлую такую отметку скрипт снимает до открытия окна.
 #
-# Код 3 — приложение записи не установлено (нет корня встреч, meeting или каталога моделей): скилл предлагает
+# Код 3 — приложение записи не установлено (нет корня встреч, meeting-window или каталога моделей): скилл предлагает
 # meeting-install.
 # Код 4 — приложение старее плагина или его версию не распознать (check-app-version): скилл предлагает обновить его
 # тем же meeting-install.
+# Код 5 — окно закрыто, встреча не начата.
 #
-# meeting — по месту установки (install.ps1, install.sh), а не из PATH, и каталог моделей перечитывается из реестра
-# или ~/.profile: окружение WSL, сессии и уже открытых окон не видит того, что установка задала после их старта.
-# Корень встреч окну передаётся тот же, по которому скрипт ждёт новую встречу (meeting-dir --root), — иначе запись
-# легла бы в один корень, а ожидание шло бы в другом.
+# meeting-window — по месту установки (install.ps1, install.sh), а не из PATH, и каталог моделей перечитывается из
+# реестра или ~/.profile: окружение WSL, сессии и уже открытых окон не видит того, что установка задала после их
+# старта. Корень встреч окну передаётся тот же, по которому скрипт ждёт новую встречу (meeting-dir --root), — иначе
+# запись легла бы в один корень, а ожидание шло бы в другом.
 #
-# --screen [<монитор>] — снимать экран встречи (meeting start --screen): номер монитора — только в Windows, отказ на
-# Linux даёт приложение в окне записи.
+# --screen [<монитор>] — снимать экран встречи: окно показывает его в форме; номер монитора — только в Windows, отказ
+# на Linux даёт окно.
 #
-# --notify — всплывающие уведомления подсказок на этой встрече: отметка notify в каталоге новой встречи, её проверяет
-# meeting-notify. Без ключа уведомлений нет.
-#
-# meeting-start <имя> [файл словаря] [--screen [<монитор>]] [--notify]
+# meeting-start <имя> [файл словаря] [--screen [<монитор>]]
 set -euo pipefail
 
 fail() {
@@ -30,27 +29,36 @@ fail() {
     exit 1
 }
 
-# Новая встреча — current.json с другим id; найдена — отметка уведомлений, её каталог, и скрипт кончается.
+# Новая встреча — current.json с другим id: её каталог, и скрипт кончается. Окно закрыто без старта — код 5. Окно
+# Linux вышло с отказом (нет дисплея) — его строка, без ожидания срока.
 wait_new_meeting() {
-    local deadline=$((SECONDS + ${MEETING_START_TIMEOUT:-60})) id
+    local timeout=${MEETING_START_TIMEOUT:-300} deadline id code
+    deadline=$((SECONDS + timeout))
     while [ $SECONDS -lt $deadline ]; do
         id=$(bash "$here/current-field" "$root/current.json" id 2>/dev/null || true)
         if [ -n "$id" ] && [ "$id" != "$previous" ]; then
-            dir=$(bash "$here/meeting-dir")
-            [ -z "$notify" ] || : > "$dir/notify"
-            printf '%s\n' "$dir"
+            bash "$here/meeting-dir"
             exit 0
+        fi
+        if [ -e "$closed" ]; then
+            echo "Окно записи закрыто, встреча не начата." >&2
+            exit 5
+        fi
+        if [ -n "${window_pid:-}" ] && ! kill -0 "$window_pid" 2> /dev/null; then
+            code=0
+            wait "$window_pid" || code=$?
+            [ "$code" -eq 0 ] || fail "Окно записи не открылось: $(cat "$window_err")"
+            window_pid=""
         fi
         sleep 0.5
     done
-    fail "Новая встреча не началась за ${MEETING_START_TIMEOUT:-60} с: причина — в окне meeting (настройки, модель, устройства)."
+    fail "Новая встреча не началась за $timeout с: окно записи открыто, а «Старт» не нажат, или причина — в окне."
 }
 
-usage="meeting-start <имя> [файл словаря] [--screen [<монитор>]] [--notify]"
+usage="meeting-start <имя> [файл словаря] [--screen [<монитор>]]"
 positional=()
 screen=""
 monitor=""
-notify=""
 while [ $# -gt 0 ]; do
     case $1 in
         --screen)
@@ -58,7 +66,7 @@ while [ $# -gt 0 ]; do
             shift
             if [ $# -gt 0 ] && [[ $1 =~ ^[0-9]+$ ]]; then monitor=$1; shift; fi
             ;;
-        --notify) notify=1; shift ;;
+        -*) echo "Ключ «$1» не знаю. $usage" >&2; exit 2 ;;
         *) positional+=("$1"); shift ;;
     esac
 done
@@ -77,6 +85,7 @@ fi
 
 root=$(bash "$here/meeting-dir" --root)
 previous=$(bash "$here/current-field" "$root/current.json" id 2>/dev/null || true)
+closed="$root/window-closed"
 
 glossary=""
 if [ $# -eq 2 ]; then
@@ -88,13 +97,26 @@ fi
 bash "$here/check-app-version"
 
 if [ -z "$windows" ]; then
-    args=(start "$1")
+    app=$(bash "$here/linux-setting" app)
+    window="$(dirname "$app")/meeting-window"
+    models=$(bash "$here/linux-setting" models)
+    [ -x "$window" ] ||
+        { echo "Приложение записи не установлено: нет $window. Поставить — meeting-install." >&2; exit 3; }
+    [ -n "$models" ] || {
+        echo "Приложение записи не установлено: нет Speech__ModelsDirectory. Поставить — meeting-install." >&2
+        exit 3
+    }
+    args=(--name "$1")
     # Окно открывается в своём каталоге: словарь — абсолютным путём.
     [ -z "$glossary" ] || args+=(--glossary "$(cd "$(dirname "$glossary")" && pwd)/$(basename "$glossary")")
     [ -z "$screen" ] || args+=(--screen ${monitor:+"$monitor"})
-    bash "$here/linux-window" "$root" "$(bash "$here/linux-setting" models)" "${args[@]}" && opened=0 || opened=$?
-    [ "$opened" -ne 3 ] || exit 3
-    [ "$opened" -eq 0 ] || fail "Окно записи не открылось."
+    rm -f "$closed"
+    window_err=$(mktemp)
+    trap 'rm -f "$window_err"' EXIT
+    # Своя сессия процессов: окно живёт дольше этого скрипта и вызова Bash сессии.
+    Storage__MeetingsRoot=$root Speech__ModelsDirectory=$models setsid "$window" "${args[@]}" \
+        < /dev/null > /dev/null 2> "$window_err" &
+    window_pid=$!
     wait_new_meeting
 fi
 
@@ -113,23 +135,19 @@ export WSLENV="${WSLENV:+$WSLENV:}MEETING_START_NAME:MEETING_START_GLOSSARY:MEET
 # Windows: имя «/ретро» дошло бы чужим. Переменные MEETING_* — как есть.
 export MSYS2_ENV_CONV_EXCL="${MSYS2_ENV_CONV_EXCL:+$MSYS2_ENV_CONV_EXCL;}MEETING_"
 
+rm -f "$closed"
 powershell.exe -NoProfile -NonInteractive -Command '
 $ErrorActionPreference = "Stop"
 $env:Storage__MeetingsRoot = $env:MEETING_START_ROOT
 $env:Speech__ModelsDirectory = [Environment]::GetEnvironmentVariable("Speech__ModelsDirectory", "User")
-$meeting = Join-Path $env:LOCALAPPDATA "MeetingAssistant\app\meeting.exe"
-if (-not (Test-Path $meeting)) { [Console]::Error.WriteLine("Приложение записи не установлено: нет $meeting. Поставить — meeting-install."); exit 3 }
-$command = "`"$meeting`" start `"$env:MEETING_START_NAME`""
-if ($env:MEETING_START_GLOSSARY) { $command += " --glossary `"$env:MEETING_START_GLOSSARY`"" }
-if ($env:MEETING_START_SCREEN -eq "on") { $command += " --screen" }
-elseif ($env:MEETING_START_SCREEN) { $command += " --screen $([int]$env:MEETING_START_SCREEN)" }
-# Claude Code для Windows запускает Git Bash новой группой процессов, то есть с выключенным Ctrl+C, и этот флаг
-# наследуют все потомки — окно записи тоже. Снять его здесь: окно получает его от этого процесса.
-Add-Type -Namespace MeetingAssistant -Name Console -MemberDefinition "[DllImport(`"kernel32.dll`")] public static extern bool SetConsoleCtrlHandler(IntPtr handler, bool add);"
-[MeetingAssistant.Console]::SetConsoleCtrlHandler([IntPtr]::Zero, $false) | Out-Null
-# Через cmd /c и pause всегда: окно не закрывается ни при отказе (видна причина), ни после Ctrl+C (виден итог —
-# строки, события, CPU и пик памяти встречи есть только в нём).
-Start-Process -FilePath cmd.exe -ArgumentList "/c `"$command & pause`"" -WorkingDirectory $env:USERPROFILE
+$window = Join-Path $env:LOCALAPPDATA "MeetingAssistant\app\meeting-window.exe"
+if (-not (Test-Path $window)) { [Console]::Error.WriteLine("Приложение записи не установлено: нет $window. Поставить — meeting-install."); exit 3 }
+$arguments = "--name `"$env:MEETING_START_NAME`""
+if ($env:MEETING_START_GLOSSARY) { $arguments += " --glossary `"$env:MEETING_START_GLOSSARY`"" }
+if ($env:MEETING_START_SCREEN -eq "on") { $arguments += " --screen" }
+elseif ($env:MEETING_START_SCREEN) { $arguments += " --screen $([int]$env:MEETING_START_SCREEN)" }
+# Окно наследует окружение этого процесса: корень встреч и каталог моделей.
+Start-Process -FilePath $window -ArgumentList $arguments -WorkingDirectory $env:USERPROFILE
 ' && opened=0 || opened=$?
 # Код 3 — приложение записи не установлено: скилл по нему предлагает установку.
 [ "$opened" -ne 3 ] || exit 3
