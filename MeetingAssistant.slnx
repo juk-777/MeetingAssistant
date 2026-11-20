@@ -57,6 +57,7 @@
     <File Path="docs/plans/2026-11-18-refine-no-lines.md" />
     <File Path="docs/plans/2026-11-19-no-start-block.md" />
     <File Path="docs/plans/2026-11-19-refine-priority.md" />
+    <File Path="docs/plans/2026-11-20-notify-off.md" />
     <File Path="docs/plans/2026-11-20-screen-capture.md" />
     <File Path="docs/plans/_template.md" />
   </Folder>
@@ -88,6 +89,8 @@
     <File Path="docs/specs/2026-11-18-refine-no-lines.md" />
     <File Path="docs/specs/2026-11-19-no-start-block.md" />
     <File Path="docs/specs/2026-11-19-refine-priority.md" />
+    <File Path="docs/specs/2026-11-20-notify-off.md" />
+    <File Path="docs/specs/2026-11-20-recording-window.md" />
     <File Path="docs/specs/2026-11-20-screen-capture.md" />
     <File Path="docs/specs/_template.md" />
   </Folder>
