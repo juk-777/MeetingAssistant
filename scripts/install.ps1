@@ -128,9 +128,12 @@ try {
         }
 
         Write-Host "Сборка meeting ($dotnet)..."
-        & $dotnet publish (Join-Path $repo 'src\MeetingAssistant.Cli\MeetingAssistant.Cli.csproj') `
-            -c Release -r win-x64 --self-contained true -o $staging --nologo -v q
-        if ($LASTEXITCODE -ne 0) { throw "dotnet publish завершился с кодом $LASTEXITCODE." }
+        # meeting и окно записи meeting-window — в один каталог, как в релизе.
+        foreach ($project in 'Cli', 'Desktop') {
+            & $dotnet publish (Join-Path $repo "src\MeetingAssistant.$project\MeetingAssistant.$project.csproj") `
+                -c Release -r win-x64 --self-contained true -o $staging --nologo -v q
+            if ($LASTEXITCODE -ne 0) { throw "dotnet publish завершился с кодом $LASTEXITCODE." }
+        }
     }
     else {
         $from = if ($ReleaseBase -notmatch '^https?://') { $ReleaseBase } elseif ($Version) { $Version } else { 'последний релиз' }

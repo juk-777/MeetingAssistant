@@ -47,15 +47,20 @@ jobs:
           dotnet-version: '10.0.x'
 
       # Сборка под Windows на Linux-раннере: нативные библиотеки sherpa-onnx и onnxruntime приходят из NuGet под win-x64.
+      # meeting и окно записи meeting-window — в один каталог: окно читает те же настройки и модели.
       - name: Сборка meeting под Windows
-        run: >
-          dotnet publish src/MeetingAssistant.Cli/MeetingAssistant.Cli.csproj
-          -c Release -r win-x64 --self-contained true -p:Version="$VERSION" -o publish-win --nologo
+        run: |
+          for project in Cli Desktop; do
+            dotnet publish "src/MeetingAssistant.$project/MeetingAssistant.$project.csproj" \
+              -c Release -r win-x64 --self-contained true -p:Version="$VERSION" -o publish-win --nologo
+          done
 
       - name: Сборка meeting под Linux
-        run: >
-          dotnet publish src/MeetingAssistant.Cli/MeetingAssistant.Cli.csproj
-          -c Release -r linux-x64 --self-contained true -p:Version="$VERSION" -o publish-linux --nologo
+        run: |
+          for project in Cli Desktop; do
+            dotnet publish "src/MeetingAssistant.$project/MeetingAssistant.$project.csproj" \
+              -c Release -r linux-x64 --self-contained true -p:Version="$VERSION" -o publish-linux --nologo
+          done
 
       # Linux — tar: zip не хранит бит исполнения, и распакованный meeting не запустился бы.
       - name: Архивы и контрольные суммы
