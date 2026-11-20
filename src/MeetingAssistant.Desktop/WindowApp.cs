@@ -1,6 +1,7 @@
-using Avalonia;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Themes.Fluent;
+using MeetingAssistant.Desktop.Form;
+using MeetingAssistant.SharedKernel;
 
 namespace MeetingAssistant.Desktop;
 
@@ -15,7 +16,10 @@ internal sealed class WindowApp : Avalonia.Application
     {
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
-            desktop.MainWindow = new Avalonia.Controls.Window { Title = "Запись встречи" };
+            Result<WindowArguments> arguments = WindowArguments.Parse(desktop.Args ?? []);
+            desktop.MainWindow = new RecordingWindow(
+                arguments.IsSuccess ? arguments.Value : new WindowArguments(null, null, null),
+                arguments.IsFailure ? arguments.Error.Description : null);
         }
 
         base.OnFrameworkInitializationCompleted();
