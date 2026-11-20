@@ -45,6 +45,8 @@ public static class DependencyInjection
 
         services.AddSingleton<IPulseSimple, PulseSimple>();
         services.AddSingleton<ILiveCapture, LiveCapture>();
+        services.AddSingleton<IPulseSources, PulseSources>();
+        services.AddSingleton<IAudioDevices, AudioDevices>();
 
         services.AddSingleton<IRecordedMeetings, RecordedMeetingFolder>();
         services.AddSingleton<IRefinedTranscripts, RefinedTranscriptFiles>();

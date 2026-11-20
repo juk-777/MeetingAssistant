@@ -90,7 +90,7 @@ public sealed class PulseDeviceStreamTests
 
     private PulseDeviceStream Open(FakePulse pulse)
     {
-        Result<PulseDeviceStream> stream = PulseDeviceStream.Open(Channel.Me, pulse, _time);
+        Result<PulseDeviceStream> stream = PulseDeviceStream.Open(Channel.Me, null, pulse, _time);
         stream.IsSuccess.ShouldBeTrue();
         return stream.Value;
     }

@@ -14,10 +14,10 @@ namespace MeetingAssistant.Infrastructure.Audio;
 public interface ILiveCapture
 {
     /// <summary>
-    /// Открывает устройства по умолчанию. Отказ — до начала встречи: корень встреч не абсолютный, ОС не Windows и не
+    /// Открывает выбранные устройства. Отказ — до начала встречи: корень встреч не абсолютный, ОС не Windows и не
     /// Linux, нет устройства или клиента сервера звука, формат устройства не принят.
     /// </summary>
-    Result<OpenedCapture> Open();
+    Result<OpenedCapture> Open(DeviceChoice choice);
 
     /// <summary>
     /// WAV встречи в каталоге текущей встречи.
@@ -39,7 +39,7 @@ public interface ILiveCapture
 public sealed record OpenedCapture(IAudioSource Source, string Microphone, string SystemSound);
 
 /// <summary>
-/// Захват на устройствах по умолчанию: в Windows — WASAPI, в Linux — сервер звука через <c>libpulse-simple</c>.
+/// Захват на выбранных устройствах: в Windows — WASAPI, в Linux — сервер звука через <c>libpulse-simple</c>.
 /// </summary>
 internal sealed class LiveCapture(
     IOptions<StorageOptions> storageOptions,
@@ -49,7 +49,7 @@ internal sealed class LiveCapture(
 {
     public const string AudioFileName = "audio.wav";
 
-    public Result<OpenedCapture> Open()
+    public Result<OpenedCapture> Open(DeviceChoice choice)
     {
         // Скилл ищет current.json в своём корне: корень от текущего каталога дал бы встречу, которую он не найдёт.
         string root = storageOptions.Value.MeetingsRoot;
@@ -61,11 +61,11 @@ internal sealed class LiveCapture(
 
         if (OperatingSystem.IsWindows())
         {
-            return OpenDefaultDevices();
+            return OpenWasapi(choice);
         }
 
         return OperatingSystem.IsLinux()
-            ? OpenSoundServer()
+            ? OpenSoundServer(choice)
             : Result.Failure<OpenedCapture>(AudioErrors.CaptureUnsupported);
     }
 
@@ -74,21 +74,31 @@ internal sealed class LiveCapture(
     public IAudioSource RecordToMeeting(IAudioSource source) => new WavRecordingAudioSource(source, AudioFile);
 
     [SupportedOSPlatform("windows")]
-    private Result<OpenedCapture> OpenDefaultDevices()
+    private Result<OpenedCapture> OpenWasapi(DeviceChoice choice)
     {
         using var enumerator = new MMDeviceEnumerator();
 
-        if (!enumerator.TryGetDefaultAudioEndpoint(DataFlow.Capture, Role.Console, out MMDevice? microphone))
+        Result<MMDevice> microphone = Endpoint(enumerator, DataFlow.Capture, choice.Microphone, "записи (микрофона)");
+
+        if (microphone.IsFailure)
         {
-            return Result.Failure<OpenedCapture>(AudioErrors.NoDevice("записи (микрофона)"));
+            return Result.Failure<OpenedCapture>(microphone.Error);
         }
 
-        if (!enumerator.TryGetDefaultAudioEndpoint(DataFlow.Render, Role.Console, out MMDevice? speakers))
+        Result<MMDevice> speakers = Endpoint(enumerator, DataFlow.Render, choice.SystemSound, "вывода (динамиков или наушников)");
+
+        if (speakers.IsFailure)
         {
-            microphone.Dispose();
-            return Result.Failure<OpenedCapture>(AudioErrors.NoDevice("вывода (динамиков или наушников)"));
+            microphone.Value.Dispose();
+            return Result.Failure<OpenedCapture>(speakers.Error);
         }
 
+        return OpenWasapi(microphone.Value, speakers.Value);
+    }
+
+    [SupportedOSPlatform("windows")]
+    private Result<OpenedCapture> OpenWasapi(MMDevice microphone, MMDevice speakers)
+    {
         var me = new WasapiDeviceStream(Channel.Me, microphone, loopback: false);
         var others = new WasapiDeviceStream(Channel.Others, speakers, loopback: true);
         Result<LiveAudioSource> source = LiveAudioSource.Open([me, others], timeProvider);
@@ -103,21 +113,51 @@ internal sealed class LiveCapture(
         return Result.Success(new OpenedCapture(source.Value, me.DeviceName, others.DeviceName));
     }
 
-    private Result<OpenedCapture> OpenSoundServer()
+    /// <summary>
+    /// Конечная точка по ID или по умолчанию (роль Console); выключенная или отключённая — отказ, как отсутствующая.
+    /// </summary>
+    [SupportedOSPlatform("windows")]
+    private static Result<MMDevice> Endpoint(MMDeviceEnumerator enumerator, DataFlow flow, string? id, string kind)
+    {
+        if (id is null)
+        {
+            return enumerator.TryGetDefaultAudioEndpoint(flow, Role.Console, out MMDevice? found)
+                ? Result.Success(found)
+                : Result.Failure<MMDevice>(AudioErrors.NoDevice(kind));
+        }
+
+        MMDevice? chosen = null;
+
+        foreach (MMDevice active in enumerator.EnumerateAudioEndPoints(flow, DeviceState.Active))
+        {
+            if (chosen is null && active.ID == id)
+            {
+                chosen = active;
+            }
+            else
+            {
+                active.Dispose();
+            }
+        }
+
+        return chosen is null ? Result.Failure<MMDevice>(AudioErrors.NoDevice(kind, id)) : Result.Success(chosen);
+    }
+
+    private Result<OpenedCapture> OpenSoundServer(DeviceChoice choice)
     {
         if (!pulse.Load())
         {
             return Result.Failure<OpenedCapture>(AudioErrors.NoSoundLibrary);
         }
 
-        Result<PulseDeviceStream> me = PulseDeviceStream.Open(Channel.Me, pulse, timeProvider);
+        Result<PulseDeviceStream> me = PulseDeviceStream.Open(Channel.Me, choice.Microphone, pulse, timeProvider);
 
         if (me.IsFailure)
         {
             return Result.Failure<OpenedCapture>(me.Error);
         }
 
-        Result<PulseDeviceStream> others = PulseDeviceStream.Open(Channel.Others, pulse, timeProvider);
+        Result<PulseDeviceStream> others = PulseDeviceStream.Open(Channel.Others, choice.SystemSound, pulse, timeProvider);
 
         if (others.IsFailure)
         {

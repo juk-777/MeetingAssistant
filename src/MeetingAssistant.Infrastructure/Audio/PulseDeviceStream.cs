@@ -57,17 +57,21 @@ internal sealed class PulseDeviceStream : IDeviceStream, IDisposable
     public WaveFormat Format => DeviceFormat;
 
     /// <summary>
-    /// Открывает устройство канала: «Я» — микрофон по умолчанию, «Собеседники» — монитор устройства вывода по умолчанию.
+    /// Открывает устройство канала: «Я» — микрофон, «Собеседники» — монитор устройства вывода.
     /// </summary>
-    public static Result<PulseDeviceStream> Open(Channel channel, IPulseSimple pulse, TimeProvider time)
+    /// <param name="source">Имя источника на сервере; <see langword="null"/> — устройство по умолчанию.</param>
+    public static Result<PulseDeviceStream> Open(Channel channel, string? source, IPulseSimple pulse, TimeProvider time)
     {
-        (string device, string name, string kind) = channel == Channel.Me
-            ? ("@DEFAULT_SOURCE@", "микрофон по умолчанию", "микрофон")
-            : ("@DEFAULT_MONITOR@", "монитор вывода по умолчанию", "монитор устройства вывода");
+        (string device, string name) = (channel, source) switch
+        {
+            (Channel.Me, null) => ("@DEFAULT_SOURCE@", "микрофон по умолчанию"),
+            (_, null) => ("@DEFAULT_MONITOR@", "монитор вывода по умолчанию"),
+            _ => (source, source),
+        };
 
         return pulse.TryOpen(device, name, out nint stream, out string error)
             ? Result.Success(new PulseDeviceStream(channel, device, name, pulse, stream, time))
-            : Result.Failure<PulseDeviceStream>(AudioErrors.SoundServerRefused(kind, error));
+            : Result.Failure<PulseDeviceStream>(AudioErrors.SoundServerRefused(name, error));
     }
 
     public async IAsyncEnumerable<DevicePacket> Read([EnumeratorCancellation] CancellationToken cancellationToken)
