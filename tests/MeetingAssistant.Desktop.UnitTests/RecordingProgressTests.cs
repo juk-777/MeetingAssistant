@@ -42,7 +42,7 @@ public sealed class RecordingProgressTests
     public async Task LevelMeter_PassesChunksUnchangedAndReportsAbsolutePeak()
     {
         var progress = new RecordingProgress();
-        AudioChunk chunk = new(Channel.Me, new float[] { 0.1f, -0.6f, 0.4f });
+        AudioChunk chunk = new(Channel.Me, new[] { 0.1f, -0.6f, 0.4f });
         var meter = new LevelMeterAudioSource(new OneChunk(chunk), progress);
 
         List<AudioChunk> read = [];

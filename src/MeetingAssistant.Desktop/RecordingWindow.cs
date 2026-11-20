@@ -122,7 +122,7 @@ internal sealed class RecordingWindow : Window
         _content.Children.Add(name);
         _content.Children.Add(new DockPanel
         {
-            Children = { Dock(browse, Avalonia.Controls.Dock.Right), glossary },
+            Children = { Docked(browse, Dock.Right), glossary },
             LastChildFill = true,
         });
         AddChannel("«Я» — микрофон", form.Microphones, option => form.Microphone = option);
@@ -145,7 +145,7 @@ internal sealed class RecordingWindow : Window
         _content.Children.Add(_status);
     }
 
-    private static Control Dock(Control control, Avalonia.Controls.Dock side)
+    private static Control Docked(Control control, Dock side)
     {
         DockPanel.SetDock(control, side);
         return control;
