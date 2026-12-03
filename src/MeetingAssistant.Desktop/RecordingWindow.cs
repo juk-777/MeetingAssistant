@@ -39,6 +39,8 @@ internal sealed class RecordingWindow : Window
         Width = 560;
         MinWidth = 460;
         Height = 760;
+        MinHeight = 600;
+        WindowStartupLocation = WindowStartupLocation.CenterScreen;
         Background = Ui.Background;
         Content = new Border { Padding = new Avalonia.Thickness(20), Child = _loading };
 

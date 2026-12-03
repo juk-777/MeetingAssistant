@@ -19,7 +19,7 @@ internal sealed class RecordingView : UserControl
     private readonly ProgressBar _others = Ui.Meter(Ui.AccentBrush);
     private readonly TextBlock _count = Ui.Caption("Фраз пока нет");
     private readonly StackPanel _lines = new() { Spacing = 6 };
-    private readonly StackPanel _body = new() { Spacing = 14 };
+    private readonly StackPanel _bottom = new() { Spacing = 14, Margin = new Thickness(0, 14, 0, 0) };
     private readonly TextBlock _note = Ui.Caption(string.Empty);
 
     public RecordingView(string directory, string microphone, string systemSound, string? warning, Control? themeButton)
@@ -34,28 +34,44 @@ internal sealed class RecordingView : UserControl
             "Уровни",
             Level("«Я»", microphone, Ui.Microphone, _me),
             Level("«Собеседники»", systemSound, Ui.Speaker, _others));
-        var transcript = Ui.Card(
-            "Транскрипт",
-            _count,
-            new Border
+        // Транскрипт занимает всё место между уровнями и кнопками внизу: итог после остановки ужимает его, а не
+        // сдвигает кнопку.
+        var transcriptTop = new StackPanel { Spacing = 10, Margin = new Thickness(0, 0, 0, 10), Children = { Ui.CardTitle("Транскрипт"), _count } };
+        DockPanel.SetDock(transcriptTop, Dock.Top);
+        var transcript = Ui.CardFrame(new DockPanel
+        {
+            LastChildFill = true,
+            Children =
             {
-                Background = Ui.Inset,
-                CornerRadius = new CornerRadius(8),
-                Padding = new Thickness(12, 10),
-                MinHeight = 120,
-                Child = _lines,
-            });
+                transcriptTop,
+                new Border
+                {
+                    Background = Ui.Inset,
+                    CornerRadius = new CornerRadius(8),
+                    Padding = new Thickness(12, 10),
+                    MinHeight = 80,
+                    Child = new ScrollViewer { Content = _lines },
+                },
+            },
+        });
+        transcript.Margin = new Thickness(0, 14, 0, 0);
 
-        _body.Children.Add(Ui.Header("Запись встречи", Ui.Pill(_state, _dot), themeButton));
-        _body.Children.Add(time);
-        _body.Children.Add(levels);
-        _body.Children.Add(transcript);
-        _body.Children.Add(Stop);
-        _body.Children.Add(Next);
-        _body.Children.Add(_note);
+        var top = new StackPanel { Spacing = 14, Children = { Ui.Header("Запись встречи", Ui.Pill(_state, _dot), themeButton), time, levels } };
+        DockPanel.SetDock(top, Dock.Top);
+        _bottom.Children.Add(Stop);
+        _bottom.Children.Add(Next);
+        _bottom.Children.Add(_note);
         _note.Text = warning ?? string.Empty;
         _note.Foreground = Ui.Amber;
-        Content = new ScrollViewer { Content = new Border { Padding = new Thickness(20), Child = _body } };
+        _note.IsVisible = warning is not null;
+        DockPanel.SetDock(_bottom, Dock.Bottom);
+
+        Content = new DockPanel
+        {
+            Margin = new Thickness(20),
+            LastChildFill = true,
+            Children = { top, _bottom, transcript },
+        };
     }
 
     public Button Stop { get; }
@@ -96,7 +112,7 @@ internal sealed class RecordingView : UserControl
         _dot.Fill = failure is null ? Ui.Green : Ui.Red;
         _me.Value = 0;
         _others.Value = 0;
-        _body.Children.Insert(_body.Children.IndexOf(Next), Ui.Card("Итог", Ui.Caption(failure is null ? summary : $"{failure}\n{summary}", Ui.Text)));
+        _bottom.Children.Insert(0, Ui.Card("Итог", Ui.Caption(failure is null ? summary : $"{failure}\n{summary}", Ui.Text)));
         Next.IsVisible = true;
     }
 

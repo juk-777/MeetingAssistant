@@ -140,26 +140,32 @@ internal static class Ui
     public static Border Card(string title, params Control[] children)
     {
         var panel = new StackPanel { Spacing = 10 };
-        panel.Children.Add(new TextBlock
-        {
-            Text = title.ToUpperInvariant(),
-            FontSize = 11,
-            FontWeight = FontWeight.SemiBold,
-            LetterSpacing = 0.6,
-            Foreground = Muted,
-        });
+        panel.Children.Add(CardTitle(title));
         panel.Children.AddRange(children);
-
-        return new Border
-        {
-            Background = Surface,
-            BorderBrush = Border,
-            BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(12),
-            Padding = new Thickness(16, 14),
-            Child = panel,
-        };
+        return CardFrame(panel);
     }
+
+    public static TextBlock CardTitle(string title) => new()
+    {
+        Text = title.ToUpperInvariant(),
+        FontSize = 11,
+        FontWeight = FontWeight.SemiBold,
+        LetterSpacing = 0.6,
+        Foreground = Muted,
+    };
+
+    /// <summary>
+    /// Рамка карточки вокруг готового содержимого — для карточки, которая растягивается на свободное место.
+    /// </summary>
+    public static Border CardFrame(Control child) => new()
+    {
+        Background = Surface,
+        BorderBrush = Border,
+        BorderThickness = new Thickness(1),
+        CornerRadius = new CornerRadius(12),
+        Padding = new Thickness(16, 14),
+        Child = child,
+    };
 
     /// <summary>
     /// Подпись поля с иконкой слева.

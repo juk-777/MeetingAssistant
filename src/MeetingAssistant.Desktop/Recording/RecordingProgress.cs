@@ -10,7 +10,7 @@ namespace MeetingAssistant.Desktop.Recording;
 /// </summary>
 internal sealed class RecordingProgress
 {
-    public const int ShownLines = 5;
+    public const int ShownLines = 10;
 
     private readonly Lock _gate = new();
     private readonly Queue<string> _lines = new();
