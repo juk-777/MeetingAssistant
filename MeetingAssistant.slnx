@@ -9,6 +9,7 @@
     <File Path=".gitignore" />
     <File Path=".gitattributes" />
     <File Path="Directory.Build.props" />
+    <File Path="Directory.Build.targets" />
     <File Path="Directory.Packages.props" />
   </Folder>
   <Folder Name="/Solution Items/.claude-plugin/">
@@ -57,6 +58,8 @@
     <File Path="docs/plans/2026-11-18-refine-no-lines.md" />
     <File Path="docs/plans/2026-11-19-no-start-block.md" />
     <File Path="docs/plans/2026-11-19-refine-priority.md" />
+    <File Path="docs/plans/2026-11-20-notify-off.md" />
+    <File Path="docs/plans/2026-11-20-recording-window.md" />
     <File Path="docs/plans/2026-11-20-screen-capture.md" />
     <File Path="docs/plans/_template.md" />
   </Folder>
@@ -88,6 +91,8 @@
     <File Path="docs/specs/2026-11-18-refine-no-lines.md" />
     <File Path="docs/specs/2026-11-19-no-start-block.md" />
     <File Path="docs/specs/2026-11-19-refine-priority.md" />
+    <File Path="docs/specs/2026-11-20-notify-off.md" />
+    <File Path="docs/specs/2026-11-20-recording-window.md" />
     <File Path="docs/specs/2026-11-20-screen-capture.md" />
     <File Path="docs/specs/_template.md" />
   </Folder>
@@ -185,6 +190,7 @@
     <Project Path="src/MeetingAssistant.Application/MeetingAssistant.Application.csproj" />
     <Project Path="src/MeetingAssistant.Infrastructure/MeetingAssistant.Infrastructure.csproj" />
     <Project Path="src/MeetingAssistant.Cli/MeetingAssistant.Cli.csproj" />
+    <Project Path="src/MeetingAssistant.Desktop/MeetingAssistant.Desktop.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <File Path="tests/Directory.Build.props" />
@@ -192,5 +198,6 @@
     <Project Path="tests/MeetingAssistant.Domain.UnitTests/MeetingAssistant.Domain.UnitTests.csproj" />
     <Project Path="tests/MeetingAssistant.Application.UnitTests/MeetingAssistant.Application.UnitTests.csproj" />
     <Project Path="tests/MeetingAssistant.Infrastructure.IntegrationTests/MeetingAssistant.Infrastructure.IntegrationTests.csproj" />
+    <Project Path="tests/MeetingAssistant.Desktop.UnitTests/MeetingAssistant.Desktop.UnitTests.csproj" />
   </Folder>
 </Solution>

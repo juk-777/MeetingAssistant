@@ -481,14 +481,19 @@ dir_WhenNoCurrent_Fails() {
 }
 
 # Заглушка powershell.exe для meeting-start: пишет переданные имя, словарь и корень в start.args; если подготовлен
-# start.next — через секунду кладёт его в current.json корня, как встреча, начавшаяся после загрузки модели.
+# start.next — через секунду кладёт его в current.json корня, как встреча, начатая кнопкой «Начать запись»; если
+# подготовлен start.closed — через секунду кладёт window-closed, как окно, закрытое без старта. Была ли отметка
+# прошлого окна в момент открытия — в start.stale.
 stub_start() {
-    rm -rf "$work/stub-start" "$work/start.args" "$work/start.next"
+    rm -rf "$work/stub-start" "$work/start.args" "$work/start.next" "$work/start.closed" "$work/start.stale" \
+        "$work/start-root/window-closed"
     mkdir -p "$work/stub-start" "$work/start-root"
     cat > "$work/stub-start/powershell.exe" <<EOF
 #!/usr/bin/env bash
 printf '%s\n%s\n%s\n%s\n' "\$MEETING_START_NAME" "\$MEETING_START_GLOSSARY" "\$MEETING_START_ROOT" "\$MEETING_START_SCREEN" > "$work/start.args"
+[ ! -e "$work/start-root/window-closed" ] || touch "$work/start.stale"
 [ ! -f "$work/start.next" ] || ( sleep 1; cp "$work/start.next" "$work/start-root/current.json" ) > /dev/null 2>&1 &
+[ ! -f "$work/start.closed" ] || ( sleep 1; touch "$work/start-root/window-closed" ) > /dev/null 2>&1 &
 EOF
     chmod +x "$work/stub-start/powershell.exe"
     echo '{ "id": "previous", "directory": "'"$work"'" }' > "$work/start-root/current.json"
@@ -520,7 +525,32 @@ start_WhenNoNewMeeting_FailsInsteadOfTakingPrevious() {
         return 1
     fi
     [ -z "$got" ] || { echo "напечатана прошлая встреча: $got"; return 1; }
-    grep -q 'окне meeting' "$work/start.err" || { cat "$work/start.err"; return 1; }
+    grep -q 'не началась' "$work/start.err" || { cat "$work/start.err"; return 1; }
+}
+
+start_WhenWindowClosedWithoutStart_ExitsWithCode5BeforeTimeout() {
+    stub_start
+    touch "$work/start.closed"
+
+    local code=0 started=$SECONDS
+    PATH="$work/stub-start:$PATH" MEETINGS_ROOT="$work/start-root" MEETING_START_TIMEOUT=30 \
+        timeout 40 bash "$bin/meeting-start" 'x' > /dev/null 2> "$work/start.err" || code=$?
+    [ "$code" -eq 5 ] || { echo "код: $code"; cat "$work/start.err"; return 1; }
+    [ $((SECONDS - started)) -lt 10 ] || { echo "ждал срок: $((SECONDS - started)) с"; return 1; }
+}
+
+# Отметка окна, закрытого прошлым запуском, не обрывает новый: её снимают до открытия окна.
+start_WhenStaleClosedMarkLeft_RemovesItAndWaitsForMeeting() {
+    new_meeting
+    stub_start
+    current_json "$work/start.next" new "$meeting"
+    touch "$work/start-root/window-closed"
+
+    local got
+    got=$(PATH="$work/stub-start:$PATH" MEETINGS_ROOT="$work/start-root" MEETING_START_TIMEOUT=5 \
+        timeout 15 bash "$bin/meeting-start" 'x') || return 1
+    [ "$got" = "$meeting" ] || { echo "получено: $got"; return 1; }
+    [ ! -e "$work/start.stale" ] || { echo "отметка прошлого окна лежала при открытии"; return 1; }
 }
 
 start_WhenGlossaryGiven_PassesItAndRootAsWindowsPaths() {
@@ -559,26 +589,15 @@ start_WhenScreenGiven_PassesItToWindow() {
     done
 }
 
-start_WhenNotifyGiven_MarksNewMeetingOnly() {
-    local args got
-    for args in '' '--notify' '--notify словарь.txt --screen' '--screen --notify'; do
-        new_meeting
-        stub_start
-        current_json "$work/start.next" "new${#args}" "$meeting"
-        touch "$work/словарь.txt"
-        # shellcheck disable=SC2086 # ключи — словами
-        got=$(cd "$work" && PATH="$work/stub-start:$PATH" MEETINGS_ROOT="$work/start-root" MEETING_START_TIMEOUT=5 \
-            timeout 15 bash "$bin/meeting-start" 'x' $args) || { echo "аргументы: $args"; return 1; }
-        [ "$got" = "$meeting" ] || { echo "аргументы: $args, получено: $got"; return 1; }
-        [ "$(head -1 "$work/start.args")" = x ] || { echo "аргументы: $args"; cat "$work/start.args"; return 1; }
-        if [[ $args == *--notify* ]]; then
-            [ -f "$meeting/notify" ] || { echo "аргументы: $args — нет отметки"; return 1; }
-        else
-            [ ! -e "$meeting/notify" ] || { echo "отметка без --notify"; return 1; }
-        fi
-    done
-    # Прошлая встреча, которую новая сменила, отметки не получает.
-    [ ! -e "$work/notify" ] || { echo "отметка у прошлой встречи"; return 1; }
+# Уведомления включает переключатель окна: ключ --notify прошлых версий — отказ, а не молчаливое «без уведомлений».
+start_WhenNotifyGiven_RefusesAsUnknownKeyWithoutWindow() {
+    stub_start
+
+    local code=0
+    PATH="$work/stub-start:$PATH" MEETINGS_ROOT="$work/start-root" MEETING_START_TIMEOUT=2 \
+        timeout 15 bash "$bin/meeting-start" 'x' --notify > /dev/null 2> "$work/start.err" || code=$?
+    [ "$code" -eq 2 ] || { echo "код: $code"; cat "$work/start.err"; return 1; }
+    [ ! -f "$work/start.args" ] || { echo "окно открыто"; return 1; }
 }
 
 start_WhenAppNotInstalled_ExitsAsNotInstalledWithoutWaiting() {
@@ -1213,13 +1232,17 @@ linuxsetup_home() {
         "$models/$(grep -oP '^whisper_file=\K\S+' "$repo/scripts/install.sh")"
 }
 
-# linuxsetup_release <версия> [тело заглушки]: архив с заглушкой meeting и его сумма. Без тела заглушка на любой
-# вызов печатает версию.
+# linuxsetup_release <версия> [тело заглушки] [без окна]: архив с заглушками meeting и meeting-window и его сумма. Без
+# тела заглушка meeting на любой вызов печатает версию; третий аргумент — архив без окна записи.
 linuxsetup_release() {
     local stage="$work/release-stage"
     rm -rf "$stage" "$work/release" && mkdir -p "$stage" "$work/release"
     printf '#!/usr/bin/env bash\n%s\n' "${2:-echo $1}" > "$stage/meeting"
     chmod +x "$stage/meeting"
+    if [ -z "${3:-}" ]; then
+        printf '#!/usr/bin/env bash\nexit 0\n' > "$stage/meeting-window"
+        chmod +x "$stage/meeting-window"
+    fi
     tar -czf "$work/release/meeting-linux-x64.tar.gz" -C "$stage" .
     (cd "$work/release" && sha256sum meeting-linux-x64.tar.gz > meeting-linux-x64.tar.gz.sha256)
 }
@@ -1258,6 +1281,19 @@ linuxsetup_WhenRepeatedWithNewRelease_ReplacesAppKeepsRootAndOneBlock() {
     [ "$(linuxsetup_profile Storage__MeetingsRoot)" = "$work/встречи с пробелом" ] ||
         { echo "корень встреч: '$(linuxsetup_profile Storage__MeetingsRoot)'"; return 1; }
     [ "$(grep -c '^# >>> meeting-assistant >>>$' "$home/.profile")" = 1 ] || { cat "$home/.profile"; return 1; }
+}
+
+linuxsetup_WhenReleaseHasNoWindow_RefusesAndKeepsInstalledApp() {
+    linuxsetup_home
+    linuxsetup_release 1.0.0
+    linuxsetup_run || { cat "$work/setup.log"; return 1; }
+    linuxsetup_release 2.0.0 '' без-окна
+    if linuxsetup_run; then
+        echo "отказа нет"
+        return 1
+    fi
+    grep -q 'нет исполняемого meeting-window' "$work/setup.log" || { cat "$work/setup.log"; return 1; }
+    [ "$("$home/.local/share/meeting-assistant/app/meeting")" = 1.0.0 ] || { echo "app заменён"; return 1; }
 }
 
 linuxsetup_WhenArchiveChecksumWrong_RefusesAndKeepsInstalledApp() {
@@ -1395,8 +1431,25 @@ printf '%s\n%s\n%s\n' "\$Storage__MeetingsRoot" "\$Speech__ModelsDirectory" "\${
 EOF
 )"
     rm -rf "$work/linux-meeting.args" "$work/linux-meeting.env" "$work/start.next" "$work/linux-root" \
-        "$work/terminal.used" "$work/stub-term"
+        "$work/terminal.used" "$work/stub-term" "$work/linux-window.args" "$work/start.closed" "$work/window.fail"
     linuxsetup_run --meetings-root "$work/linux-root" || { cat "$work/setup.log"; return 1; }
+    linux_window_stub
+}
+
+# linux_window_stub: заглушка окна записи рядом с установленным meeting. Пишет аргументы в linux-window.args и
+# настройки в linux-meeting.env; приготовленный start.next кладёт как current.json корня, как «Начать запись»; при
+# start.closed кладёт window-closed, как окно, закрытое без старта; при window.fail отказывает, как без дисплея.
+linux_window_stub() {
+    local window="$home/.local/share/meeting-assistant/app/meeting-window"
+    cat > "$window" <<EOF
+#!/usr/bin/env bash
+printf '%s\n' "\$@" > "$work/linux-window.args"
+printf '%s\n%s\n%s\n' "\$Storage__MeetingsRoot" "\$Speech__ModelsDirectory" "\${Speech__RefineThreads:-}" > "$work/linux-meeting.env"
+[ ! -f "$work/window.fail" ] || { echo 'Нет графического дисплея' >&2; exit 2; }
+[ ! -f "$work/start.next" ] || cp "$work/start.next" "\$Storage__MeetingsRoot/current.json"
+[ ! -f "$work/start.closed" ] || touch "\$Storage__MeetingsRoot/window-closed"
+EOF
+    chmod +x "$window"
 }
 
 # stub_terminal <каталог> <эмулятор> [ключ]: принимает команду после своего ключа (без ключа — сразу) и исполняет
@@ -1446,163 +1499,199 @@ linuxstart_WhenNewMeetingAppears_PassesNameAsIsAndPrintsIt() {
     linux_installed || return 1
     new_meeting
     current_json "$work/start.next" new "$meeting"
-    stub_terminal "$work/stub-term" x-terminal-emulator -e
     printf 'термин\n' > "$work/словарь.txt"
     local name='Встреча "с" $HOME и `id`' got
-    got=$(cd "$work" && MEETING_START_TIMEOUT=5 linux_skill "$work/stub-term" meeting-start "$name" 'словарь.txt') ||
+    got=$(cd "$work" && MEETING_START_TIMEOUT=5 linux_skill "$work/stub-none" meeting-start "$name" 'словарь.txt') ||
         return 1
     [ "$got" = "$meeting" ] || { echo "получено: $got"; return 1; }
-    [ "$(cat "$work/linux-meeting.args")" = "$(printf '%s\n' start "$name" --glossary "$work/словарь.txt")" ] ||
-        { cat "$work/linux-meeting.args"; return 1; }
+    [ "$(cat "$work/linux-window.args")" = "$(printf '%s\n' --name "$name" --glossary "$work/словарь.txt")" ] ||
+        { cat "$work/linux-window.args"; return 1; }
     [ "$(cat "$work/linux-meeting.env")" = "$(printf '%s\n' "$work/linux-root" "$home/.local/share/meeting-assistant/models" '')" ] ||
         { cat "$work/linux-meeting.env"; return 1; }
 }
 
-linuxstart_WhenScreenGiven_PassesItToApp() {
+linuxstart_WhenScreenGiven_PassesItToWindow() {
     linux_installed || return 1
     new_meeting
     current_json "$work/start.next" new "$meeting"
-    stub_terminal "$work/stub-term" x-terminal-emulator -e
-    MEETING_START_TIMEOUT=5 linux_skill "$work/stub-term" meeting-start 'x' --screen > /dev/null || return 1
-    [ "$(cat "$work/linux-meeting.args")" = "$(printf '%s\n' start x --screen)" ] || { cat "$work/linux-meeting.args"; return 1; }
+    MEETING_START_TIMEOUT=5 linux_skill "$work/stub-none" meeting-start 'x' --screen > /dev/null || return 1
+    [ "$(cat "$work/linux-window.args")" = "$(printf '%s\n' --name x --screen)" ] || { cat "$work/linux-window.args"; return 1; }
 }
 
-linuxstart_WhenNotifyGiven_MarksNewMeetingWithoutPassingIt() {
+linuxstart_WhenWindowClosedWithoutStart_ExitsWithCode5() {
     linux_installed || return 1
-    stub_terminal "$work/stub-term" x-terminal-emulator -e
-    local args got
-    for args in '' '--notify --screen'; do
-        new_meeting
-        current_json "$work/start.next" "new${#args}" "$meeting"
-        # shellcheck disable=SC2086 # ключи — словами
-        got=$(MEETING_START_TIMEOUT=5 linux_skill "$work/stub-term" meeting-start 'x' $args) ||
-            { echo "аргументы: $args"; return 1; }
-        [ "$got" = "$meeting" ] || { echo "аргументы: $args, получено: $got"; return 1; }
-        if [ -n "$args" ]; then
-            [ -f "$meeting/notify" ] || { echo "нет отметки"; return 1; }
-            [ "$(cat "$work/linux-meeting.args")" = "$(printf '%s\n' start x --screen)" ] ||
-                { cat "$work/linux-meeting.args"; return 1; }
-        else
-            [ ! -e "$meeting/notify" ] || { echo "отметка без --notify"; return 1; }
-        fi
-    done
+    touch "$work/start.closed"
+    local code=0 started=$SECONDS
+    MEETING_START_TIMEOUT=30 linux_skill "$work/stub-none" meeting-start 'x' > /dev/null 2>&1 || code=$?
+    [ "$code" -eq 5 ] || { echo "код: $code"; return 1; }
+    [ $((SECONDS - started)) -lt 10 ] || { echo "ждал срок"; return 1; }
 }
 
-linuxstart_WhenOnlyOneTerminal_OpensItWithItsKey() {
-    linux_installed || return 1
-    local pair terminal number=0
-    for pair in 'xdg-terminal-exec' 'ptyxis --' 'x-terminal-emulator -e' 'gnome-terminal --' 'konsole -e' \
-        'xfce4-terminal -x' 'xterm -e'; do
-        terminal=${pair%% *}
-        number=$((number + 1))
-        new_meeting
-        current_json "$work/start.next" "new$number" "$meeting"
-        rm -rf "$work/stub-term" "$work/terminal.used"
-        if [ "$terminal" = "$pair" ]; then
-            stub_terminal "$work/stub-term" "$terminal"
-        else
-            stub_terminal "$work/stub-term" "$terminal" "${pair#* }"
-        fi
-        MEETING_START_TIMEOUT=5 linux_skill "$work/stub-term" meeting-start 'x' > /dev/null 2> "$work/start.err" ||
-            { echo "$terminal:"; cat "$work/start.err"; return 1; }
-        [ "$(cat "$work/terminal.used")" = "$terminal" ] || { echo "$terminal: открыт $(cat "$work/terminal.used")"; return 1; }
-    done
-}
-
-linuxstart_WhenSeveralTerminals_TakesSystemChoiceFirst() {
+linuxstart_WhenStaleClosedMarkLeft_RemovesItAndWaitsForMeeting() {
     linux_installed || return 1
     new_meeting
     current_json "$work/start.next" new "$meeting"
-    stub_terminal "$work/stub-term" gnome-terminal --
-    stub_terminal "$work/stub-term" x-terminal-emulator -e
-    stub_terminal "$work/stub-term" xdg-terminal-exec
-    MEETING_START_TIMEOUT=5 linux_skill "$work/stub-term" meeting-start 'x' > /dev/null || return 1
-    [ "$(cat "$work/terminal.used")" = xdg-terminal-exec ] || { cat "$work/terminal.used"; return 1; }
-}
-
-# Поставщик x-terminal-emulator без ключа -e (Ptyxis в Ubuntu 26.04) отказывает на старте: окно открывает следующий.
-linuxstart_WhenTerminalRefusesItsKey_OpensNextOne() {
-    linux_installed || return 1
-    new_meeting
-    current_json "$work/start.next" new "$meeting"
-    stub_terminal "$work/stub-term" x-terminal-emulator --
-    stub_terminal "$work/stub-term" xterm -e
-    MEETING_START_TIMEOUT=5 linux_skill "$work/stub-term" meeting-start 'x' > /dev/null 2> "$work/start.err" ||
-        { cat "$work/start.err"; return 1; }
-    [ "$(cat "$work/terminal.used")" = xterm ] || { cat "$work/terminal.used"; return 1; }
-}
-
-# xterm и konsole живут, пока открыто окно: вызов из сессии не ждёт конца встречи.
-linuxstart_WhenTerminalLivesWithWindow_ReturnsWithoutWaitingForIt() {
-    linux_installed || return 1
-    new_meeting
-    current_json "$work/start.next" new "$meeting"
-    mkdir -p "$work/stub-term"
-    printf '#!/usr/bin/env bash\nshift\n"$@"\nsleep 15\n' > "$work/stub-term/xterm"
-    chmod +x "$work/stub-term/xterm"
-    local started=$SECONDS got
-    got=$(MEETING_START_TIMEOUT=5 linux_skill "$work/stub-term" meeting-start 'x') || return 1
-    [ $((SECONDS - started)) -lt 10 ] || { echo "ждал эмулятор $((SECONDS - started)) с"; return 1; }
+    mkdir -p "$work/linux-root"
+    touch "$work/linux-root/window-closed"
+    local got
+    got=$(MEETING_START_TIMEOUT=5 linux_skill "$work/stub-none" meeting-start 'x') || return 1
     [ "$got" = "$meeting" ] || { echo "получено: $got"; return 1; }
+}
+
+# Окно без дисплея выходит с отказом сразу: его строка доходит до сессии без ожидания срока.
+linuxstart_WhenWindowFailsToOpen_RefusesWithItsReasonWithoutWaiting() {
+    linux_installed || return 1
+    touch "$work/window.fail"
+    local started=$SECONDS code=0
+    MEETING_START_TIMEOUT=30 linux_skill "$work/stub-none" meeting-start 'x' > /dev/null 2> "$work/start.err" || code=$?
+    [ "$code" -eq 1 ] || { echo "код: $code"; cat "$work/start.err"; return 1; }
+    [ $((SECONDS - started)) -lt 10 ] || { echo "ждал новую встречу"; return 1; }
+    grep -q 'Нет графического дисплея' "$work/start.err" || { cat "$work/start.err"; return 1; }
 }
 
 linuxstart_WhenModelsNotSet_ExitsAsNotInstalledWithoutWindow() {
     linux_installed || return 1
     sed -i '/^export Speech__ModelsDirectory=/d' "$home/.profile"
-    stub_terminal "$work/stub-term" xterm -e
     local code=0
-    MEETING_START_TIMEOUT=2 linux_skill "$work/stub-term" meeting-start 'x' > /dev/null 2>&1 || code=$?
+    MEETING_START_TIMEOUT=2 linux_skill "$work/stub-none" meeting-start 'x' > /dev/null 2>&1 || code=$?
     [ "$code" -eq 3 ] || { echo "код: $code"; return 1; }
-    [ ! -f "$work/terminal.used" ] || { echo "окно открыто"; return 1; }
+    [ ! -f "$work/linux-window.args" ] || { echo "окно открыто"; return 1; }
+}
+
+linuxstart_WhenWindowNotInstalled_ExitsAsNotInstalled() {
+    linux_installed || return 1
+    rm "$home/.local/share/meeting-assistant/app/meeting-window"
+    local code=0
+    MEETING_START_TIMEOUT=2 linux_skill "$work/stub-none" meeting-start 'x' > /dev/null 2>&1 || code=$?
+    [ "$code" -eq 3 ] || { echo "код: $code"; return 1; }
 }
 
 # WSL без powershell.exe (interop выключен) — не Linux: запись там шла бы без системного звука Windows.
 linuxwsl_WhenNoPowershell_RefusesInsteadOfLinuxPath() {
     linux_installed || return 1
     linux_bin
-    stub_terminal "$work/stub-term" xterm -e
     local script code
     for script in meeting-start meeting-install meeting-dir; do
         code=0
         env -u MEETINGS_ROOT -u Storage__MeetingsRoot WSL_DISTRO_NAME=Ubuntu HOME="$home" \
-            PATH="$work/stub-term:$work/linux-bin" MEETING_START_TIMEOUT=2 bash "$bin/$script" \
+            PATH="$work/linux-bin" MEETING_START_TIMEOUT=2 bash "$bin/$script" \
             $([ "$script" != meeting-start ] || echo x) > /dev/null 2> "$work/wsl.err" || code=$?
         [ "$code" -eq 1 ] && grep -q 'WSL без powershell.exe' "$work/wsl.err" ||
             { echo "$script: код $code"; cat "$work/wsl.err"; return 1; }
     done
-    [ ! -f "$work/terminal.used" ] || { echo "окно открыто"; return 1; }
-}
-
-linuxstart_WhenNoTerminal_RefusesWithCommandToRun() {
-    linux_installed || return 1
-    if MEETING_START_TIMEOUT=2 linux_skill "$work/stub-none" meeting-start 'x' > /dev/null 2> "$work/start.err"; then
-        echo "отказа нет"
-        return 1
-    fi
-    grep -qF "$home/.local/share/meeting-assistant/app/meeting start x" "$work/start.err" ||
-        { cat "$work/start.err"; return 1; }
-    [ ! -f "$work/linux-meeting.args" ] || { echo "meeting запущен"; return 1; }
-}
-
-linuxstart_WhenTerminalFailsToOpen_RefusesWithoutWaiting() {
-    linux_installed || return 1
-    stub_terminal "$work/stub-term" x-terminal-emulator --не-тот-ключ
-    local started=$SECONDS
-    if MEETING_START_TIMEOUT=30 linux_skill "$work/stub-term" meeting-start 'x' > /dev/null 2> "$work/start.err"; then
-        echo "отказа нет"
-        return 1
-    fi
-    [ $((SECONDS - started)) -lt 10 ] || { echo "ждал новую встречу"; return 1; }
-    grep -q 'не открылось' "$work/start.err" || { cat "$work/start.err"; return 1; }
+    [ ! -f "$work/linux-window.args" ] || { echo "окно открыто"; return 1; }
 }
 
 linuxstart_WhenAppNotInstalled_ExitsAsNotInstalled() {
     linux_installed || return 1
     rm -rf "$home/.local/share/meeting-assistant/app"
-    stub_terminal "$work/stub-term" x-terminal-emulator -e
     local code=0
-    MEETING_START_TIMEOUT=2 linux_skill "$work/stub-term" meeting-start 'x' > /dev/null 2>&1 || code=$?
+    MEETING_START_TIMEOUT=2 linux_skill "$work/stub-none" meeting-start 'x' > /dev/null 2>&1 || code=$?
     [ "$code" -eq 3 ] || { echo "код: $code"; return 1; }
+}
+
+# Окно уточнения — эмулятор терминала (linux-window, linux-terminal).
+finished_linux_meeting() {
+    new_meeting
+    printf '1\t1762774261.000\tконец записи\n' > "$meeting/events.log"
+}
+
+linuxrefine_WhenOnlyOneTerminal_OpensItWithItsKey() {
+    linux_installed || return 1
+    finished_linux_meeting
+    local pair terminal
+    for pair in 'xdg-terminal-exec' 'ptyxis --' 'x-terminal-emulator -e' 'gnome-terminal --' 'konsole -e' \
+        'xfce4-terminal -x' 'xterm -e'; do
+        terminal=${pair%% *}
+        rm -rf "$work/stub-term" "$work/terminal.used"
+        if [ "$terminal" = "$pair" ]; then
+            stub_terminal "$work/stub-term" "$terminal"
+        else
+            stub_terminal "$work/stub-term" "$terminal" "${pair#* }"
+        fi
+        linux_skill "$work/stub-term" meeting-refine "$meeting" > /dev/null 2> "$work/refine.err" ||
+            { echo "$terminal:"; cat "$work/refine.err"; return 1; }
+        [ "$(cat "$work/terminal.used")" = "$terminal" ] || { echo "$terminal: открыт $(cat "$work/terminal.used")"; return 1; }
+    done
+}
+
+linuxrefine_WhenSeveralTerminals_TakesSystemChoiceFirst() {
+    linux_installed || return 1
+    finished_linux_meeting
+    stub_terminal "$work/stub-term" gnome-terminal --
+    stub_terminal "$work/stub-term" x-terminal-emulator -e
+    stub_terminal "$work/stub-term" xdg-terminal-exec
+    linux_skill "$work/stub-term" meeting-refine "$meeting" > /dev/null || return 1
+    [ "$(cat "$work/terminal.used")" = xdg-terminal-exec ] || { cat "$work/terminal.used"; return 1; }
+}
+
+# Поставщик x-terminal-emulator без ключа -e (Ptyxis в Ubuntu 26.04) отказывает на старте: окно открывает следующий.
+linuxrefine_WhenTerminalRefusesItsKey_OpensNextOne() {
+    linux_installed || return 1
+    finished_linux_meeting
+    stub_terminal "$work/stub-term" x-terminal-emulator --
+    stub_terminal "$work/stub-term" xterm -e
+    linux_skill "$work/stub-term" meeting-refine "$meeting" > /dev/null 2> "$work/refine.err" ||
+        { cat "$work/refine.err"; return 1; }
+    [ "$(cat "$work/terminal.used")" = xterm ] || { cat "$work/terminal.used"; return 1; }
+}
+
+# xterm и konsole живут, пока открыто окно: вызов из сессии не ждёт конца уточнения.
+linuxrefine_WhenTerminalLivesWithWindow_ReturnsWithoutWaitingForIt() {
+    linux_installed || return 1
+    finished_linux_meeting
+    mkdir -p "$work/stub-term"
+    printf '#!/usr/bin/env bash\nshift\n"$@"\nsleep 15\n' > "$work/stub-term/xterm"
+    chmod +x "$work/stub-term/xterm"
+    local started=$SECONDS got
+    got=$(linux_skill "$work/stub-term" meeting-refine "$meeting") || return 1
+    [ $((SECONDS - started)) -lt 10 ] || { echo "ждал эмулятор $((SECONDS - started)) с"; return 1; }
+    [ "$got" = "$meeting" ] || { echo "получено: $got"; return 1; }
+}
+
+linuxrefine_WhenNoTerminal_RefusesWithCommandToRun() {
+    linux_installed || return 1
+    finished_linux_meeting
+    if linux_skill "$work/stub-none" meeting-refine "$meeting" > /dev/null 2> "$work/refine.err"; then
+        echo "отказа нет"
+        return 1
+    fi
+    grep -qF "$home/.local/share/meeting-assistant/app/meeting refine" "$work/refine.err" ||
+        { cat "$work/refine.err"; return 1; }
+    [ ! -f "$work/linux-meeting.args" ] || { echo "meeting запущен"; return 1; }
+}
+
+linuxrefine_WhenModelsNotSet_ExitsAsNotInstalledWithoutWindow() {
+    linux_installed || return 1
+    finished_linux_meeting
+    sed -i '/^export Speech__ModelsDirectory=/d' "$home/.profile"
+    stub_terminal "$work/stub-term" xterm -e
+    local code=0
+    linux_skill "$work/stub-term" meeting-refine "$meeting" > /dev/null 2>&1 || code=$?
+    [ "$code" -eq 3 ] || { echo "код: $code"; return 1; }
+    [ ! -f "$work/terminal.used" ] || { echo "окно открыто"; return 1; }
+}
+
+linuxrefine_WhenAppNotInstalled_ExitsAsNotInstalledWithoutWindow() {
+    linux_installed || return 1
+    finished_linux_meeting
+    rm "$home/.local/share/meeting-assistant/app/meeting"
+    stub_terminal "$work/stub-term" xterm -e
+    local code=0
+    linux_skill "$work/stub-term" meeting-refine "$meeting" > /dev/null 2>&1 || code=$?
+    [ "$code" -eq 3 ] || { echo "код: $code"; return 1; }
+    [ ! -f "$work/terminal.used" ] || { echo "окно открыто"; return 1; }
+}
+
+linuxrefine_WhenTerminalFailsToOpen_Refuses() {
+    linux_installed || return 1
+    finished_linux_meeting
+    stub_terminal "$work/stub-term" x-terminal-emulator --не-тот-ключ
+    if linux_skill "$work/stub-term" meeting-refine "$meeting" > /dev/null 2> "$work/refine.err"; then
+        echo "отказа нет"
+        return 1
+    fi
+    grep -q 'не открылось' "$work/refine.err" || { cat "$work/refine.err"; return 1; }
 }
 
 linuxrefine_WhenMeetingFinished_OpensWindowForItAndPrintsIt() {

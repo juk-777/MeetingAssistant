@@ -27,9 +27,16 @@ public static class AudioErrors
     public static Error NoDevice(string kind) =>
         new(NoDeviceCode, $"В Windows нет устройства {kind} по умолчанию.");
 
+    public static Error NoDevice(string kind, string id) =>
+        new(NoDeviceCode, $"Нет устройства {kind} «{id}»: его отключили или выключили. Выберите другое.");
+
     public static Error SoundServerRefused(string kind, string reason) => new(
         NoDeviceCode,
-        $"Сервер звука не открыл {kind} по умолчанию: {reason}. Нужен PulseAudio или PipeWire с pipewire-pulse.");
+        $"Сервер звука не открыл {kind}: {reason}. Нужен PulseAudio или PipeWire с pipewire-pulse.");
+
+    public static Error SoundServerUnavailable(string reason) => new(
+        NoSoundLibraryCode,
+        $"Список устройств сервера звука недоступен: {reason}. Нужен PulseAudio или PipeWire с pipewire-pulse.");
 
     public static Error FileNotFound(string path) => new(FileNotFoundCode, $"Нет файла записи: {path}.");
 

@@ -5,12 +5,12 @@ using MeetingAssistant.Domain.Meetings;
 using MeetingAssistant.SharedKernel;
 using Microsoft.Extensions.DependencyInjection;
 
-namespace MeetingAssistant.Cli.Meetings;
+namespace MeetingAssistant.Infrastructure.Statistics;
 
 /// <summary>
 /// Итог записи встречи: из него берутся цифры замеров (<c>docs/measurements.md</c>).
 /// </summary>
-internal sealed class RecordingStatistics
+public sealed class RecordingStatistics
 {
     private const double BytesPerMegabyte = 1024 * 1024;
 

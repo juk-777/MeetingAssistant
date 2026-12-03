@@ -10,6 +10,7 @@ using MeetingAssistant.Application.Meetings.Screen;
 using MeetingAssistant.Application.Meetings.Start;
 using MeetingAssistant.Cli.Refine;
 using MeetingAssistant.Infrastructure;
+using MeetingAssistant.Infrastructure.Statistics;
 using MeetingAssistant.SharedKernel;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;

@@ -22,8 +22,11 @@ trap 'rm -rf "$publish" "$release"' EXIT
 
 rm -rf "$release" && mkdir -p "$release"
 echo "Сборка meeting..."
-dotnet publish "$repo/src/MeetingAssistant.Cli/MeetingAssistant.Cli.csproj" \
-    -c Release -r win-x64 --self-contained true -o "$publish" --nologo -v q
+# meeting и окно записи meeting-window — в один каталог, как в релизе.
+for project in Cli Desktop; do
+    dotnet publish "$repo/src/MeetingAssistant.$project/MeetingAssistant.$project.csproj" \
+        -c Release -r win-x64 --self-contained true -o "$publish" --nologo -v q
+done
 
 python3 -c 'import os, sys, zipfile
 with zipfile.ZipFile(sys.argv[2], "w", zipfile.ZIP_DEFLATED) as archive:

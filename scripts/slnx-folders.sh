@@ -33,6 +33,7 @@ ROOT_FILES = [
     ".gitignore",
     ".gitattributes",
     "Directory.Build.props",
+    "Directory.Build.targets",
     "Directory.Packages.props",
 ]
 

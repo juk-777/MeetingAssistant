@@ -1,0 +1,12 @@
+<Project>
+  <!--
+    Символы нативных библиотек из пакетов (SkiaSharp и HarfBuzz окна записи, около 100 МБ) не копируются ни в сборку,
+    ни в публикацию: отладке программы они не нужны, а релиз и каталог тестов раздувают вдвое.
+  -->
+  <Target Name="DropNativePackageSymbols" AfterTargets="ResolvePackageAssets">
+    <ItemGroup>
+      <RuntimeTargetsCopyLocalItems Remove="@(RuntimeTargetsCopyLocalItems)" Condition="'%(Extension)' == '.pdb'" />
+      <NativeCopyLocalItems Remove="@(NativeCopyLocalItems)" Condition="'%(Extension)' == '.pdb'" />
+    </ItemGroup>
+  </Target>
+</Project>

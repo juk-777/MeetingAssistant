@@ -61,7 +61,7 @@ internal static class StartCommand
         }
 
         ILiveCapture capture = host.Services.GetRequiredService<ILiveCapture>();
-        Result<OpenedCapture> devices = capture.Open();
+        Result<OpenedCapture> devices = capture.Open(DeviceChoice.Defaults);
 
         if (devices.IsFailure)
         {

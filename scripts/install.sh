@@ -148,8 +148,11 @@ if [ -n "$from_source" ]; then
     done
     [ -n "$dotnet" ] || fail "Нет .NET SDK 10: ни в PATH, ни в ~/.dotnet. Установить: https://dot.net"
     echo "Сборка meeting ($dotnet)..."
-    "$dotnet" publish "$repo/src/MeetingAssistant.Cli/MeetingAssistant.Cli.csproj" \
-        -c Release -r linux-x64 --self-contained true -o "$staging" --nologo -v q
+    # meeting и окно записи meeting-window — в один каталог, как в релизе.
+    for project in Cli Desktop; do
+        "$dotnet" publish "$repo/src/MeetingAssistant.$project/MeetingAssistant.$project.csproj" \
+            -c Release -r linux-x64 --self-contained true -o "$staging" --nologo -v q
+    done
 else
     if ! [[ $release_base =~ ^https?:// ]]; then from=$release_base; else from=${version:-последний релиз}; fi
     echo "Загрузка meeting ($from)..."
@@ -161,7 +164,9 @@ else
     mkdir -p "$staging"
     tar -xzf "$archive" -C "$staging"
 fi
-[ -x "$staging/meeting" ] || fail "В сборке нет исполняемого meeting: установленное не тронуто."
+for program in meeting meeting-window; do
+    [ -x "$staging/$program" ] || fail "В сборке нет исполняемого $program: установленное не тронуто."
+done
 
 # 2. Модели — тоже до замены app: отказ при загрузке или распаковке оставляет установленное как было.
 source_models=
