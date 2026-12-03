@@ -24,6 +24,7 @@ internal sealed class RecordingView : UserControl
     private bool _followEnd = true;
     private readonly StackPanel _bottom = new() { Spacing = 12, Margin = new Thickness(0, 12, 0, 0) };
     private readonly TextBlock _note = Ui.Caption(string.Empty);
+    private readonly TextBlock _problem = Ui.Caption(string.Empty, Ui.Red);
 
     public RecordingView(string directory, string microphone, string systemSound, string? warning, Control themeButton)
     {
@@ -72,6 +73,8 @@ internal sealed class RecordingView : UserControl
         _note.Text = warning ?? string.Empty;
         _note.Foreground = Ui.Amber;
         _note.IsVisible = warning is not null;
+        _bottom.Children.Add(_problem);
+        _problem.IsVisible = false;
         DockPanel.SetDock(_bottom, Dock.Bottom);
 
         Content = new DockPanel
@@ -113,8 +116,8 @@ internal sealed class RecordingView : UserControl
     /// </summary>
     public void ShowProblem(string text)
     {
-        _note.Text = text;
-        _note.IsVisible = true;
+        _problem.Text = text;
+        _problem.IsVisible = true;
     }
 
     /// <summary>
