@@ -14,12 +14,12 @@ internal sealed class RecordingView : UserControl
 {
     private readonly TextBlock _state = new() { Foreground = Ui.Text, FontSize = 13 };
     private readonly Ellipse _dot = Ui.Dot(Ui.Red);
-    private readonly TextBlock _elapsed = new() { FontSize = 40, FontWeight = FontWeight.Light, Foreground = Ui.Text, Text = "00:00:00" };
+    private readonly TextBlock _elapsed = new() { FontSize = 20, FontWeight = FontWeight.SemiBold, Foreground = Ui.Text, Text = "00:00:00" };
     private readonly ProgressBar _me = Ui.Meter(Ui.Green);
     private readonly ProgressBar _others = Ui.Meter(Ui.AccentBrush);
     private readonly TextBlock _count = Ui.Caption("Фраз пока нет");
     private readonly StackPanel _lines = new() { Spacing = 6 };
-    private readonly StackPanel _bottom = new() { Spacing = 14, Margin = new Thickness(0, 14, 0, 0) };
+    private readonly StackPanel _bottom = new() { Spacing = 12, Margin = new Thickness(0, 12, 0, 0) };
     private readonly TextBlock _note = Ui.Caption(string.Empty);
 
     public RecordingView(string directory, string microphone, string systemSound, string? warning, Control? themeButton)
@@ -29,9 +29,12 @@ internal sealed class RecordingView : UserControl
         Next = Ui.PrimaryButton("Новая встреча");
         Next.IsVisible = false;
 
-        var time = Ui.Card("Время записи", _elapsed, Ui.Caption(directory));
+        Button folder = Ui.SecondaryButton("Открыть папку");
+        folder.Margin = default;
+        folder.Click += (_, _) => OpenFolder(directory);
         var levels = Ui.Card(
-            "Уровни",
+            "Запись",
+            Ui.Row(_elapsed, folder),
             Level("«Я»", microphone, Ui.Microphone, _me),
             Level("«Собеседники»", systemSound, Ui.Speaker, _others));
         // Транскрипт занимает всё место между уровнями и кнопками внизу: итог после остановки ужимает его, а не
@@ -54,9 +57,9 @@ internal sealed class RecordingView : UserControl
                 },
             },
         });
-        transcript.Margin = new Thickness(0, 14, 0, 0);
+        transcript.Margin = new Thickness(0, 12, 0, 0);
 
-        var top = new StackPanel { Spacing = 14, Children = { Ui.Header("Запись встречи", Ui.Pill(_state, _dot), themeButton), time, levels } };
+        var top = new StackPanel { Spacing = 12, Children = { Ui.Header("Запись встречи", Ui.Pill(_state, _dot), themeButton), levels } };
         DockPanel.SetDock(top, Dock.Top);
         _bottom.Children.Add(Stop);
         _bottom.Children.Add(Next);
@@ -68,7 +71,7 @@ internal sealed class RecordingView : UserControl
 
         Content = new DockPanel
         {
-            Margin = new Thickness(20),
+            Margin = new Thickness(16),
             LastChildFill = true,
             Children = { top, _bottom, transcript },
         };
@@ -114,6 +117,21 @@ internal sealed class RecordingView : UserControl
         _others.Value = 0;
         _bottom.Children.Insert(0, Ui.Card("Итог", Ui.Caption(failure is null ? summary : $"{failure}\n{summary}", Ui.Text)));
         Next.IsVisible = true;
+    }
+
+    /// <summary>
+    /// Каталог встречи — в проводнике ОС; не открылся — молча: путь виден в итоге <c>meeting-start</c> и сессии.
+    /// </summary>
+    private static void OpenFolder(string directory)
+    {
+        try
+        {
+            using var opened = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(directory) { UseShellExecute = true });
+        }
+        catch (Exception exception) when (exception is System.ComponentModel.Win32Exception or InvalidOperationException)
+        {
+            // Нечем открыть каталог (нет проводника или xdg-open) — запись от этого не зависит.
+        }
     }
 
     private static StackPanel Level(string title, string device, Geometry icon, ProgressBar meter) => new()

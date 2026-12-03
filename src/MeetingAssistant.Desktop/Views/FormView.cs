@@ -23,14 +23,14 @@ internal sealed class FormView : UserControl
         Start = Ui.PrimaryButton("Начать запись");
         Start.IsEnabled = false;
 
-        var name = new TextBox { Text = form.Name, PlaceholderText = "Например: обсуждение релиза" };
+        var name = new TextBox { Text = form.Name, PlaceholderText = "Имя встречи" };
         name.TextChanged += (_, _) =>
         {
             form.Name = name.Text ?? string.Empty;
             Changed?.Invoke(this, EventArgs.Empty);
         };
 
-        var glossary = new TextBox { Text = form.Glossary, PlaceholderText = "Не выбран — без словаря" };
+        var glossary = new TextBox { Text = form.Glossary, PlaceholderText = "Словарь терминов - необязательно" };
         glossary.TextChanged += (_, _) => form.Glossary = string.IsNullOrWhiteSpace(glossary.Text) ? null : glossary.Text;
         Button browse = Ui.SecondaryButton("Выбрать…");
         browse.Click += async (_, _) =>
@@ -50,17 +50,19 @@ internal sealed class FormView : UserControl
         };
         DockPanel.SetDock(browse, Dock.Right);
 
+        var notify = new ToggleSwitch { IsChecked = form.Notify, OnContent = string.Empty, OffContent = string.Empty, MinWidth = 0 };
+        notify.IsCheckedChanged += (_, _) => form.Notify = notify.IsChecked == true;
+
         var meeting = Ui.Card(
             "Встреча",
-            Ui.FieldLabel("Имя"),
             name,
-            Ui.FieldLabel("Словарь терминов"),
-            new DockPanel { LastChildFill = true, Children = { browse, glossary } });
+            new DockPanel { LastChildFill = true, Children = { browse, glossary } },
+            Ui.Row(Ui.FieldLabel("Всплывающие подсказки"), notify));
 
         List<Control> channels =
         [
-            Channel("«Я» — ваш микрофон", Ui.Microphone, form.Microphones, option => form.Microphone = option),
-            Channel("«Собеседники» — звук, который вы слышите", Ui.Speaker, form.SystemSounds, option => form.SystemSound = option),
+            Channel("«Я» - микрофон", Ui.Microphone, form.Microphones, option => form.Microphone = option),
+            Channel("«Собеседники» - звук устройства вывода", Ui.Speaker, form.SystemSounds, option => form.SystemSound = option),
         ];
 
         if (devicesError is not null)
@@ -70,20 +72,7 @@ internal sealed class FormView : UserControl
 
         var sound = Ui.Card("Звук", [.. channels]);
 
-        var notify = new ToggleSwitch
-        {
-            IsChecked = form.Notify,
-            OnContent = "Включены",
-            OffContent = "Выключены",
-        };
-        notify.IsCheckedChanged += (_, _) => form.Notify = notify.IsChecked == true;
-        var hints = Ui.Card(
-            "Подсказки",
-            Ui.FieldLabel("Всплывающие уведомления"),
-            Ui.Caption("Суть подсказки поверх звонка. На показанном собеседникам экране она тоже видна."),
-            notify);
-
-        var body = new StackPanel { Spacing = 14 };
+        var body = new StackPanel { Spacing = 12 };
         body.Children.Add(Ui.Header("Запись встречи", Ui.Pill(_status, _dot), themeButton));
 
         if (argumentsError is not null)
@@ -93,7 +82,6 @@ internal sealed class FormView : UserControl
 
         body.Children.Add(meeting);
         body.Children.Add(sound);
-        body.Children.Add(hints);
 
         if (form.Screen is not null)
         {
@@ -103,7 +91,8 @@ internal sealed class FormView : UserControl
 
         body.Children.Add(Start);
         body.Children.Add(_problem);
-        Content = new ScrollViewer { Content = new Border { Padding = new Thickness(20), Child = body } };
+        _problem.IsVisible = false;
+        Content = new Border { Padding = new Thickness(16), Child = body };
     }
 
     /// <summary>
@@ -125,7 +114,11 @@ internal sealed class FormView : UserControl
     /// <summary>
     /// Причина отказа под кнопкой; пусто — убрать.
     /// </summary>
-    public void SetProblem(string text) => _problem.Text = text;
+    public void SetProblem(string text)
+    {
+        _problem.Text = text;
+        _problem.IsVisible = text.Length > 0;
+    }
 
     public void SetCanStart(bool canStart) => Start.IsEnabled = canStart;
 

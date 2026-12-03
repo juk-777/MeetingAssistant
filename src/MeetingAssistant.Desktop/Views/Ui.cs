@@ -110,7 +110,7 @@ internal static class Ui
     }
 
     /// <summary>
-    /// Шапка окна: заголовок и строка состояния под ним, справа — кнопка темы.
+    /// Шапка окна одной строкой: заголовок, плашка состояния, справа — кнопка темы.
     /// </summary>
     public static DockPanel Header(string title, Control status, Control? right = null)
     {
@@ -119,15 +119,25 @@ internal static class Ui
         if (right is not null)
         {
             DockPanel.SetDock(right, Dock.Right);
+            right.VerticalAlignment = VerticalAlignment.Center;
             header.Children.Add(right);
         }
 
+        status.VerticalAlignment = VerticalAlignment.Center;
         header.Children.Add(new StackPanel
         {
-            Spacing = 6,
+            Orientation = Orientation.Horizontal,
+            Spacing = 12,
             Children =
             {
-                new TextBlock { Text = title, FontSize = 22, FontWeight = FontWeight.SemiBold, Foreground = Text },
+                new TextBlock
+                {
+                    Text = title,
+                    FontSize = 18,
+                    FontWeight = FontWeight.SemiBold,
+                    Foreground = Text,
+                    VerticalAlignment = VerticalAlignment.Center,
+                },
                 status,
             },
         });
@@ -135,11 +145,22 @@ internal static class Ui
     }
 
     /// <summary>
+    /// Строка «подпись слева — элемент справа».
+    /// </summary>
+    public static DockPanel Row(Control left, Control right)
+    {
+        DockPanel.SetDock(right, Dock.Right);
+        right.VerticalAlignment = VerticalAlignment.Center;
+        left.VerticalAlignment = VerticalAlignment.Center;
+        return new DockPanel { LastChildFill = true, Children = { right, left } };
+    }
+
+    /// <summary>
     /// Белая карточка с заголовком раздела.
     /// </summary>
     public static Border Card(string title, params Control[] children)
     {
-        var panel = new StackPanel { Spacing = 10 };
+        var panel = new StackPanel { Spacing = 8 };
         panel.Children.Add(CardTitle(title));
         panel.Children.AddRange(children);
         return CardFrame(panel);
@@ -163,7 +184,7 @@ internal static class Ui
         BorderBrush = Border,
         BorderThickness = new Thickness(1),
         CornerRadius = new CornerRadius(12),
-        Padding = new Thickness(16, 14),
+        Padding = new Thickness(14, 12),
         Child = child,
     };
 

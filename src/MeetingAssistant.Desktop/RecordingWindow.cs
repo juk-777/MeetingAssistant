@@ -16,6 +16,7 @@ namespace MeetingAssistant.Desktop;
 internal sealed class RecordingWindow : Window
 {
     private static readonly TimeSpan ProgressInterval = TimeSpan.FromMilliseconds(100);
+    private const double RecordingHeight = 700;
 
     private readonly WindowArguments _arguments;
     private readonly string? _argumentsError;
@@ -36,10 +37,9 @@ internal sealed class RecordingWindow : Window
         _arguments = arguments;
         _argumentsError = argumentsError;
         Title = "Запись встречи";
-        Width = 560;
-        MinWidth = 460;
-        Height = 760;
-        MinHeight = 600;
+        Width = 540;
+        MinWidth = 440;
+        SizeToContent = SizeToContent.Height;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
         Background = Ui.Background;
         Content = new Border { Padding = new Avalonia.Thickness(20), Child = _loading };
@@ -186,6 +186,10 @@ internal sealed class RecordingWindow : Window
 
     private void ShowRecording(RecordingSession session, StartedRecording started)
     {
+        // Ход записи — выше формы: место отдаётся транскрипту, его высоту человек может менять.
+        SizeToContent = SizeToContent.Manual;
+        Height = Math.Max(Bounds.Height, RecordingHeight);
+        MinHeight = 520;
         var view = new RecordingView(started.Directory, started.Microphone, started.SystemSound, started.Warning, Ui.ThemeButton(SwitchTheme));
         _recordingView = view;
         Content = view;
