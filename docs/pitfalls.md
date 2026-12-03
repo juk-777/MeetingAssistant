@@ -38,6 +38,11 @@
   `ScrollChanged` — постом после раскладки: тест ждёт его двумя проходами `Dispatcher.UIThread.RunJobs()` и
   `UpdateLayout()`. `HeadlessUnitTestSession.StartNew(тип)` берёт изоляцию `PerTest`: приложение, тема и диспетчер
   поднимаются на каждый тест заново, общим остаётся только статическое состояние.
+- **Место окна Avalonia 12.1.5 (проверено 03.12.2026 в Windows):** `WindowStartupLocation.CenterScreen` центрирует
+  по размеру при открытии; окно с `SizeToContent`, чьё содержимое потом растёт (строка загрузки → форма), оказывается
+  не по центру. Центрировать заново после раскладки — постом с `DispatcherPriority.Loaded`, по `FrameSize ?? Bounds`
+  (единицы DIP) через `PixelSize.FromSize(…, DesktopScaling)` в `Screen.WorkingArea` (пиксели). Вид, показанный в
+  одном окне, во второе не вставить («already has a visual parent») — сначала `Content = null` у первого.
 - **Список источников `libpulse` (асинхронный API, libpulse 17, сервер WSLg, проверено 20.11.2026):** в `pa_source_info` и `pa_server_info` стабильны только поля до первой структуры переменной длины (`pa_cvolume`, `pa_channel_map`): имя источника — смещение 0, описание — 16; у сервера `default_sink_name` — 48, `default_source_name` — 56 (x86-64). Монитор узнаётся по суффиксу `.monitor` имени, а не по `monitor_of_sink`. В WSL `pactl` нет.
 
 ## Замеры
