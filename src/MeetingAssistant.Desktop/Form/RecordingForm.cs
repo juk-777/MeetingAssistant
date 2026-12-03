@@ -18,6 +18,7 @@ internal sealed class RecordingForm
         Microphone = Microphones.Selected;
         SystemSound = SystemSounds.Selected;
         Notify = settings.Notify;
+        Dark = settings.Dark;
     }
 
     public string Name { get; set; }
@@ -39,6 +40,8 @@ internal sealed class RecordingForm
 
     public bool Notify { get; set; }
 
+    public bool Dark { get; set; }
+
     /// <summary>
     /// Модель распознавания загружена и настройки проверены.
     /// </summary>
@@ -54,7 +57,7 @@ internal sealed class RecordingForm
     public DeviceChoice Choice => new(Microphone.Id, SystemSound.Id);
 
     public WindowSettings Remembered =>
-        new(ChannelSelection.Remember(Microphone), ChannelSelection.Remember(SystemSound), Notify);
+        new(ChannelSelection.Remember(Microphone), ChannelSelection.Remember(SystemSound), Notify, Dark);
 
     public void MarkStarted() => Started = true;
 

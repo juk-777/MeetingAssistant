@@ -4,12 +4,13 @@ using System.Text.Json.Serialization;
 namespace MeetingAssistant.Desktop.Form;
 
 /// <summary>
-/// Что окно помнит между встречами (<c>window.json</c>): устройства и уведомления.
+/// Что окно помнит между встречами (<c>window.json</c>): устройства, уведомления и тему.
 /// </summary>
 /// <param name="Microphone">Микрофон «Я»; <see langword="null"/> — по умолчанию.</param>
 /// <param name="SystemSound">Устройство вывода «Собеседников»; <see langword="null"/> — по умолчанию.</param>
 /// <param name="Notify">Всплывающие уведомления подсказок.</param>
-internal sealed record WindowSettings(RememberedDevice? Microphone, RememberedDevice? SystemSound, bool Notify)
+/// <param name="Dark">Тёмная тема окна; по умолчанию — светлая.</param>
+internal sealed record WindowSettings(RememberedDevice? Microphone, RememberedDevice? SystemSound, bool Notify, bool Dark = false)
 {
     public static readonly WindowSettings Defaults = new(null, null, false);
 }

@@ -14,7 +14,7 @@ public sealed class WindowFilesTests : IDisposable
     public void SettingsFile_WhenWrittenThenRead_ReturnsSameSettings()
     {
         var file = new WindowSettingsFile(Path.Combine(_directory, "nested", WindowSettingsFile.FileName));
-        var settings = new WindowSettings(new RememberedDevice("mic", "Гарнитура"), new RememberedDevice("out", "Динамики"), true);
+        var settings = new WindowSettings(new RememberedDevice("mic", "Гарнитура"), new RememberedDevice("out", "Динамики"), true, Dark: true);
 
         file.Write(settings);
 

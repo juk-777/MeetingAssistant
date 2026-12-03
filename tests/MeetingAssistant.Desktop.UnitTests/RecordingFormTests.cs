@@ -77,6 +77,16 @@ public sealed class RecordingFormTests
     }
 
     [Fact]
+    public void Remembered_KeepsThemeFromSettingsAndSwitch()
+    {
+        var form = new RecordingForm(NoArguments, WindowSettings.Defaults with { Dark = true }, Devices);
+
+        form.Remembered.Dark.ShouldBeTrue();
+        form.Dark = false;
+        form.Remembered.Dark.ShouldBeFalse();
+    }
+
+    [Fact]
     public void Glossary_ComesOnlyFromArguments()
     {
         new RecordingForm(NoArguments, WindowSettings.Defaults, Devices).Glossary.ShouldBeNull();
