@@ -49,6 +49,36 @@ internal sealed record WindowArguments(string? Name, string? Glossary, ScreenArg
 
         return Result.Success(new WindowArguments(name, glossary, screen));
     }
+
+    /// <summary>
+    /// Аргументы командной строки, которые <see cref="Parse"/> разберёт в те же значения.
+    /// </summary>
+    public IReadOnlyList<string> Format()
+    {
+        List<string> args = [];
+
+        if (Name is not null)
+        {
+            args.AddRange(["--name", Name]);
+        }
+
+        if (Glossary is not null)
+        {
+            args.AddRange(["--glossary", Glossary]);
+        }
+
+        if (Screen is not null)
+        {
+            args.Add("--screen");
+
+            if (Screen.Monitor is { } monitor)
+            {
+                args.Add(monitor.ToString(CultureInfo.InvariantCulture));
+            }
+        }
+
+        return args;
+    }
 }
 
 /// <summary>

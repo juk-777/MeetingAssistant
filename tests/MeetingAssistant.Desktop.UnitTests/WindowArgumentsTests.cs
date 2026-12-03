@@ -1,4 +1,5 @@
 using MeetingAssistant.Desktop.Form;
+using MeetingAssistant.Infrastructure.Audio;
 using Shouldly;
 
 namespace MeetingAssistant.Desktop.UnitTests;
@@ -23,6 +24,32 @@ public sealed class WindowArgumentsTests
     public void Parse_WhenNothingGiven_LeavesFormEmpty()
     {
         WindowArguments.Parse([]).Value.ShouldBe(new WindowArguments(null, null, null));
+    }
+
+    [Theory]
+    [InlineData(null, null, false, null)]
+    [InlineData("ретро «x» -y", "/tmp/словарь с пробелом.txt", true, null)]
+    [InlineData("x", null, true, 2)]
+    public void Format_WhenParsedBack_GivesSameArguments(string? name, string? glossary, bool screen, int? monitor)
+    {
+        var arguments = new WindowArguments(name, glossary, screen ? new ScreenArgument(monitor) : null);
+
+        WindowArguments.Parse(arguments.Format()).Value.ShouldBe(arguments);
+    }
+
+    [Fact]
+    public void Next_KeepsEditedNameGlossaryAndScreen()
+    {
+        var form = new RecordingForm(
+            new WindowArguments("встреча", null, new ScreenArgument(2)),
+            WindowSettings.Defaults,
+            new AudioDeviceList([], []))
+        {
+            Name = "другая",
+            Glossary = "/tmp/t.txt",
+        };
+
+        form.Next().ShouldBe(new WindowArguments("другая", "/tmp/t.txt", new ScreenArgument(2)));
     }
 
     [Theory]

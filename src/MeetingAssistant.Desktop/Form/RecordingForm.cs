@@ -57,4 +57,9 @@ internal sealed class RecordingForm
         new(ChannelSelection.Remember(Microphone), ChannelSelection.Remember(SystemSound), Notify);
 
     public void MarkStarted() => Started = true;
+
+    /// <summary>
+    /// Аргументы окна следующей встречи: та же форма, устройства — из запомненного.
+    /// </summary>
+    public WindowArguments Next() => new(Name, Glossary, Screen);
 }

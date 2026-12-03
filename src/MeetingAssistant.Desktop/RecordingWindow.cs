@@ -301,7 +301,39 @@ internal sealed class RecordingWindow : Window
         if (_closingAfterStop)
         {
             Close();
+            return;
         }
+
+        if (_form is not null)
+        {
+            var next = new Button { Content = "Новая встреча" };
+            WindowArguments arguments = _form.Next();
+            next.Click += (_, _) => OpenNext(arguments);
+            _content.Children.Insert(_content.Children.IndexOf(_status), next);
+        }
+    }
+
+    /// <summary>
+    /// Следующая встреча — новым процессом окна с той же формой: запись этого процесса закончена, а состояние встречи
+    /// (текущая встреча, итог, распознаватель) у приложения на процесс одно.
+    /// </summary>
+    private void OpenNext(WindowArguments arguments)
+    {
+        if (Environment.ProcessPath is not { } program)
+        {
+            _status.Text = "Не найден путь программы окна: откройте окно записи заново.";
+            return;
+        }
+
+        var start = new ProcessStartInfo(program) { UseShellExecute = false };
+
+        foreach (string argument in arguments.Format())
+        {
+            start.ArgumentList.Add(argument);
+        }
+
+        using Process? opened = Process.Start(start);
+        Close();
     }
 
     /// <summary>
