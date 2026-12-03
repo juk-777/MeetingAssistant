@@ -76,6 +76,11 @@ internal sealed class WindowSettingsFile(string path)
         }
     }
 
+    /// <summary>
+    /// Тема — в файл сразу; устройства в файле остаются сохранёнными «Начать запись», а не выбранными в форме без старта.
+    /// </summary>
+    public void RememberTheme(bool dark) => Write(Read() with { Dark = dark });
+
     public void Write(WindowSettings settings)
     {
         string? directory = System.IO.Path.GetDirectoryName(Path);

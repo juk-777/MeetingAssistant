@@ -18,6 +18,7 @@ internal sealed class RecordingWindow : Window
 {
     private static readonly TimeSpan ProgressInterval = TimeSpan.FromMilliseconds(100);
     private const double RecordingHeight = 700;
+    private const double MinRecordingHeight = 480;
 
     private readonly WindowArguments _arguments;
     private readonly string? _argumentsError;
@@ -100,7 +101,7 @@ internal sealed class RecordingWindow : Window
         _formView.Start.Click += async (_, _) => await Guarded(Start);
         _formView.SetStatus("Загрузка модели распознавания…", Ui.Muted);
         Content = _formView;
-        CenterAfterLayout();
+        PlaceAfterLayout(center: true);
 
         try
         {
@@ -127,11 +128,15 @@ internal sealed class RecordingWindow : Window
             app.ApplyTheme(dark);
         }
 
-        WindowSettings remembered = _form is null ? _settings.Read() with { Dark = dark } : RememberTheme(_form, dark);
+        if (_form is not null)
+        {
+            // Тема — и в форму: «Начать запись» записывает настройки формы целиком.
+            _form.Dark = dark;
+        }
 
         try
         {
-            _settings.Write(remembered);
+            _settings.RememberTheme(dark);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
@@ -139,21 +144,12 @@ internal sealed class RecordingWindow : Window
         }
     }
 
-    /// <summary>
-    /// Тема — в форму, чтобы «Начать запись» записал её вместе с устройствами; файл пишется по уже сохранённым
-    /// устройствам, а не по выбранным в форме без старта.
-    /// </summary>
-    private WindowSettings RememberTheme(RecordingForm form, bool dark)
-    {
-        form.Dark = dark;
-        return _settings.Read() with { Dark = dark };
-    }
 
     /// <summary>
-    /// По центру рабочей области экрана после раскладки нового содержимого: центр при открытии считался по окну
-    /// с одной строкой загрузки, а форма и ход записи выше.
+    /// После раскладки нового содержимого: форма — по центру рабочей области экрана (центр при открытии считался по
+    /// окну с одной строкой загрузки); ход записи — там, куда человек отодвинул окно, но целиком в рабочей области.
     /// </summary>
-    private void CenterAfterLayout() => Dispatcher.UIThread.Post(
+    private void PlaceAfterLayout(bool center) => Dispatcher.UIThread.Post(
         () =>
         {
             if (Screens.ScreenFromWindow(this) is not { } screen)
@@ -162,12 +158,32 @@ internal sealed class RecordingWindow : Window
             }
 
             PixelRect area = screen.WorkingArea;
-            PixelSize size = PixelSize.FromSize(Bounds.Size, DesktopScaling);
-            Position = new PixelPoint(
-                area.X + Math.Max(0, (area.Width - size.Width) / 2),
-                area.Y + Math.Max(0, (area.Height - size.Height) / 2));
+            PixelSize size = PixelSize.FromSize(FrameSize ?? Bounds.Size, DesktopScaling);
+            Position = center
+                ? new PixelPoint(area.X + Math.Max(0, (area.Width - size.Width) / 2), area.Y + Math.Max(0, (area.Height - size.Height) / 2))
+                : new PixelPoint(
+                    Math.Clamp(Position.X, area.X, Math.Max(area.X, area.Right - size.Width)),
+                    Math.Clamp(Position.Y, area.Y, Math.Max(area.Y, area.Bottom - size.Height)));
         },
         DispatcherPriority.Loaded);
+
+    /// <summary>
+    /// Высота окна хода записи: не ниже обычной, но не выше рабочей области экрана — иначе кнопка остановки уходит
+    /// под панель задач.
+    /// </summary>
+    private double RecordingWindowHeight()
+    {
+        double height = Math.Max(Bounds.Height, RecordingHeight);
+
+        if (Screens.ScreenFromWindow(this) is not { } screen)
+        {
+            return height;
+        }
+
+        double frame = FrameSize is { } outer ? outer.Height - Bounds.Height : 0;
+        double available = screen.WorkingArea.Height / DesktopScaling - frame;
+        return Math.Min(height, Math.Max(MinRecordingHeight, available));
+    }
 
     private void Refresh() => _formView?.SetCanStart(_form?.CanStart == true && _session?.DevicesHeld != true);
 
@@ -210,12 +226,12 @@ internal sealed class RecordingWindow : Window
     {
         // Ход записи — выше формы: место отдаётся транскрипту, его высоту человек может менять.
         SizeToContent = SizeToContent.Manual;
-        Height = Math.Max(Bounds.Height, RecordingHeight);
-        MinHeight = 520;
+        Height = RecordingWindowHeight();
+        MinHeight = MinRecordingHeight;
         var view = new RecordingView(started.Directory, started.Microphone, started.SystemSound, started.Warning, Ui.ThemeButton(SwitchTheme));
         _recordingView = view;
         Content = view;
-        CenterAfterLayout();
+        PlaceAfterLayout(center: false);
 
         var clock = Stopwatch.StartNew();
         var timer = new DispatcherTimer { Interval = ProgressInterval };
@@ -240,10 +256,24 @@ internal sealed class RecordingWindow : Window
         DispatcherTimer timer,
         CancellationToken stopping)
     {
-        (Result result, string summary) = await Task.Run(() => session.Record(started.Source, started.Screen, stopping), CancellationToken.None);
+        Result result;
+        string summary;
 
-        _recordingFinished = true;
-        timer.Stop();
+        try
+        {
+            (result, summary) = await Task.Run(() => session.Record(started.Source, started.Screen, stopping), CancellationToken.None);
+        }
+#pragma warning disable CA1031 // граница записи в окне: сбой — текстом, а окно должно закрываться
+        catch (Exception exception)
+#pragma warning restore CA1031
+        {
+            (result, summary) = (Result.Failure(new Error("Recording.Failed", exception.Message)), string.Empty);
+        }
+        finally
+        {
+            _recordingFinished = true;
+            timer.Stop();
+        }
 
         if (_closingAfterStop)
         {
@@ -279,7 +309,17 @@ internal sealed class RecordingWindow : Window
             start.ArgumentList.Add(argument);
         }
 
-        using Process? opened = Process.Start(start);
+        try
+        {
+            using Process? opened = Process.Start(start);
+        }
+        catch (System.ComponentModel.Win32Exception exception)
+        {
+            // Программу окна заменили или удалили (переустановка), пока окно было открыто.
+            _recordingView?.ShowStopping($"Новое окно не открылось: {exception.Message}");
+            return;
+        }
+
         Close();
     }
 

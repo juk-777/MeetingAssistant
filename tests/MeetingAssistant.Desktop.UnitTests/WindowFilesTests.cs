@@ -22,6 +22,18 @@ public sealed class WindowFilesTests : IDisposable
     }
 
     [Fact]
+    public void RememberTheme_KeepsSavedDevicesAndWritesTheme()
+    {
+        var file = new WindowSettingsFile(Path.Combine(_directory, WindowSettingsFile.FileName));
+        var saved = new WindowSettings(new RememberedDevice("mic", "Гарнитура"), null, true);
+        file.Write(saved);
+
+        file.RememberTheme(dark: true);
+
+        file.Read().ShouldBe(saved with { Dark = true });
+    }
+
+    [Fact]
     public void SettingsFile_WhenMissing_ReadsDefaults()
     {
         new WindowSettingsFile(Path.Combine(_directory, WindowSettingsFile.FileName)).Read().ShouldBe(WindowSettings.Defaults);

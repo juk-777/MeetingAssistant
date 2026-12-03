@@ -8,7 +8,7 @@ using MeetingAssistant.Desktop.Recording;
 namespace MeetingAssistant.Desktop.Views;
 
 /// <summary>
-/// Ход записи: время, уровни каналов, последние строки, «Остановить»; после конца — итог и «Новая встреча».
+/// Ход записи: время, уровни каналов, последние строки, «Остановить запись»; после конца — итог и «Новая встреча».
 /// </summary>
 internal sealed class RecordingView : UserControl
 {
@@ -19,10 +19,12 @@ internal sealed class RecordingView : UserControl
     private readonly ProgressBar _others = Ui.Meter(Ui.AccentBrush);
     private readonly TextBlock _count = Ui.Caption("Фраз пока нет");
     private readonly StackPanel _lines = new() { Spacing = 6 };
+    private readonly ScrollViewer _transcript = new();
+    private int _shownUtterances = -1;
     private readonly StackPanel _bottom = new() { Spacing = 12, Margin = new Thickness(0, 12, 0, 0) };
     private readonly TextBlock _note = Ui.Caption(string.Empty);
 
-    public RecordingView(string directory, string microphone, string systemSound, string? warning, Control? themeButton)
+    public RecordingView(string directory, string microphone, string systemSound, string? warning, Control themeButton)
     {
         _state.Text = "Идёт запись";
         Stop = Ui.PrimaryButton("Остановить запись", danger: true);
@@ -53,11 +55,12 @@ internal sealed class RecordingView : UserControl
                     CornerRadius = new CornerRadius(8),
                     Padding = new Thickness(12, 10),
                     MinHeight = 80,
-                    Child = new ScrollViewer { Content = _lines },
+                    Child = _transcript,
                 },
             },
         });
         transcript.Margin = new Thickness(0, 12, 0, 0);
+        _transcript.Content = _lines;
 
         var top = new StackPanel { Spacing = 12, Children = { Ui.Header("Запись встречи", Ui.Pill(_state, _dot), themeButton), levels } };
         DockPanel.SetDock(top, Dock.Top);
@@ -87,11 +90,26 @@ internal sealed class RecordingView : UserControl
         _me.Value = Ui.MeterValue(snapshot.MePeak);
         _others.Value = Ui.MeterValue(snapshot.OthersPeak);
         _count.Text = snapshot.Utterances == 0 ? "Фраз пока нет" : $"Распознано фраз: {snapshot.Utterances}";
+
+        // Строки пересобираются только с новой фразой, и свежая видна внизу: длинные фразы не помещаются все сразу,
+        // а смотрят на последние. Прокрутку, отведённую человеком вверх, новая фраза не сбрасывает.
+        if (snapshot.Utterances == _shownUtterances)
+        {
+            return;
+        }
+
+        bool atEnd = _transcript.Offset.Y >= _transcript.Extent.Height - _transcript.Viewport.Height - 1;
+        _shownUtterances = snapshot.Utterances;
         _lines.Children.Clear();
 
         foreach (string line in snapshot.Lines)
         {
             _lines.Children.Add(Line(line));
+        }
+
+        if (atEnd)
+        {
+            Avalonia.Threading.Dispatcher.UIThread.Post(_transcript.ScrollToEnd, Avalonia.Threading.DispatcherPriority.Loaded);
         }
     }
 

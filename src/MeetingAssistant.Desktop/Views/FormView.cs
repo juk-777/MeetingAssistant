@@ -18,7 +18,7 @@ internal sealed class FormView : UserControl
     private readonly Ellipse _dot = Ui.Dot(Ui.Muted);
     private readonly TextBlock _problem = Ui.Caption(string.Empty, Ui.Red);
 
-    public FormView(RecordingForm form, string? devicesError, string? argumentsError, Control? themeButton)
+    public FormView(RecordingForm form, string? devicesError, string? argumentsError, Control themeButton)
     {
         Start = Ui.PrimaryButton("Начать запись");
         Start.IsEnabled = false;

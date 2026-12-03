@@ -481,7 +481,7 @@ dir_WhenNoCurrent_Fails() {
 }
 
 # Заглушка powershell.exe для meeting-start: пишет переданные имя, словарь и корень в start.args; если подготовлен
-# start.next — через секунду кладёт его в current.json корня, как встреча, начатая кнопкой «Старт»; если подготовлен
+# start.next — через секунду кладёт его в current.json корня, как встреча, начатая кнопкой «Начать запись»; если подготовлен
 # start.closed — через секунду кладёт window-closed, как окно, закрытое без старта. Была ли отметка прошлого окна
 # в момент открытия — в start.stale.
 stub_start() {
@@ -1437,7 +1437,7 @@ EOF
 }
 
 # linux_window_stub: заглушка окна записи рядом с установленным meeting. Пишет аргументы в linux-window.args и
-# настройки в linux-meeting.env; приготовленный start.next кладёт как current.json корня, как «Старт»; при
+# настройки в linux-meeting.env; приготовленный start.next кладёт как current.json корня, как «Начать запись»; при
 # start.closed кладёт window-closed, как окно, закрытое без старта; при window.fail отказывает, как без дисплея.
 linux_window_stub() {
     local window="$home/.local/share/meeting-assistant/app/meeting-window"
