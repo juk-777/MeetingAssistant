@@ -144,7 +144,6 @@ internal sealed class RecordingWindow : Window
         }
     }
 
-
     /// <summary>
     /// После раскладки нового содержимого: форма — по центру рабочей области экрана (центр при открытии считался по
     /// окну с одной строкой загрузки); ход записи — там, куда человек отодвинул окно, но целиком в рабочей области.
@@ -235,7 +234,8 @@ internal sealed class RecordingWindow : Window
 
         var clock = Stopwatch.StartNew();
         var timer = new DispatcherTimer { Interval = ProgressInterval };
-        timer.Tick += (_, _) => view.Update(clock.Elapsed, session.Progress.Take());
+        void ShowProgress() => view.Update(clock.Elapsed, session.Progress.Take());
+        timer.Tick += (_, _) => ShowProgress();
         timer.Start();
 
         var recording = new CancellationTokenSource();
@@ -246,7 +246,7 @@ internal sealed class RecordingWindow : Window
             recording.Cancel();
         };
 
-        _recordingTask = Record(session, started, view, timer, recording.Token);
+        _recordingTask = Record(session, started, view, timer, ShowProgress, recording.Token);
     }
 
     private async Task Record(
@@ -254,6 +254,7 @@ internal sealed class RecordingWindow : Window
         StartedRecording started,
         RecordingView view,
         DispatcherTimer timer,
+        Action showProgress,
         CancellationToken stopping)
     {
         Result result;
@@ -281,6 +282,8 @@ internal sealed class RecordingWindow : Window
             return;
         }
 
+        // Фразы, дописанные при остановке после последнего тика, — в окно до итога: число фраз сходится с итогом.
+        showProgress();
         view.ShowFinished(summary, result.IsSuccess ? null : Describe(result.Error));
 
         if (_form is not null)
@@ -298,7 +301,7 @@ internal sealed class RecordingWindow : Window
     {
         if (Environment.ProcessPath is not { } program)
         {
-            _recordingView?.ShowStopping("Не найден путь программы окна: откройте окно записи заново.");
+            _recordingView?.ShowProblem("Не найден путь программы окна: откройте окно записи заново.");
             return;
         }
 
@@ -316,7 +319,7 @@ internal sealed class RecordingWindow : Window
         catch (System.ComponentModel.Win32Exception exception)
         {
             // Программу окна заменили или удалили (переустановка), пока окно было открыто.
-            _recordingView?.ShowStopping($"Новое окно не открылось: {exception.Message}");
+            _recordingView?.ShowProblem($"Новое окно не открылось: {exception.Message}");
             return;
         }
 

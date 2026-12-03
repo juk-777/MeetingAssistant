@@ -21,6 +21,7 @@ internal sealed class RecordingView : UserControl
     private readonly StackPanel _lines = new() { Spacing = 6 };
     private readonly ScrollViewer _transcript = new();
     private int _shownUtterances = -1;
+    private bool _followEnd = true;
     private readonly StackPanel _bottom = new() { Spacing = 12, Margin = new Thickness(0, 12, 0, 0) };
     private readonly TextBlock _note = Ui.Caption(string.Empty);
 
@@ -61,6 +62,7 @@ internal sealed class RecordingView : UserControl
         });
         transcript.Margin = new Thickness(0, 12, 0, 0);
         _transcript.Content = _lines;
+        _transcript.ScrollChanged += OnTranscriptScrolled;
 
         var top = new StackPanel { Spacing = 12, Children = { Ui.Header("Запись встречи", Ui.Pill(_state, _dot), themeButton), levels } };
         DockPanel.SetDock(top, Dock.Top);
@@ -91,14 +93,12 @@ internal sealed class RecordingView : UserControl
         _others.Value = Ui.MeterValue(snapshot.OthersPeak);
         _count.Text = snapshot.Utterances == 0 ? "Фраз пока нет" : $"Распознано фраз: {snapshot.Utterances}";
 
-        // Строки пересобираются только с новой фразой, и свежая видна внизу: длинные фразы не помещаются все сразу,
-        // а смотрят на последние. Прокрутку, отведённую человеком вверх, новая фраза не сбрасывает.
+        // Строки пересобираются только с новой фразой: пересборка каждый тик сбивала бы прокрутку человека.
         if (snapshot.Utterances == _shownUtterances)
         {
             return;
         }
 
-        bool atEnd = _transcript.Offset.Y >= _transcript.Extent.Height - _transcript.Viewport.Height - 1;
         _shownUtterances = snapshot.Utterances;
         _lines.Children.Clear();
 
@@ -106,11 +106,15 @@ internal sealed class RecordingView : UserControl
         {
             _lines.Children.Add(Line(line));
         }
+    }
 
-        if (atEnd)
-        {
-            Avalonia.Threading.Dispatcher.UIThread.Post(_transcript.ScrollToEnd, Avalonia.Threading.DispatcherPriority.Loaded);
-        }
+    /// <summary>
+    /// Отказ, который человек должен прочитать целиком: строкой под кнопками, с переносом.
+    /// </summary>
+    public void ShowProblem(string text)
+    {
+        _note.Text = text;
+        _note.IsVisible = true;
     }
 
     /// <summary>
@@ -135,6 +139,24 @@ internal sealed class RecordingView : UserControl
         _others.Value = 0;
         _bottom.Children.Insert(0, Ui.Card("Итог", Ui.Caption(failure is null ? summary : $"{failure}\n{summary}", Ui.Text)));
         Next.IsVisible = true;
+    }
+
+    /// <summary>
+    /// Длинные фразы не помещаются все сразу, а человек смотрит на последние: пока прокрутка у конца, конец остаётся
+    /// виден — и с новой фразой, и когда область транскрипта ужимается (итог после остановки, окно ниже). Прокрутку,
+    /// отведённую человеком вверх, это не сбрасывает.
+    /// </summary>
+    private void OnTranscriptScrolled(object? sender, ScrollChangedEventArgs e)
+    {
+        bool resized = e.ExtentDelta.Y != 0 || e.ViewportDelta.Y != 0;
+
+        if (resized && _followEnd)
+        {
+            Avalonia.Threading.Dispatcher.UIThread.Post(_transcript.ScrollToEnd, Avalonia.Threading.DispatcherPriority.Loaded);
+            return;
+        }
+
+        _followEnd = _transcript.Offset.Y >= _transcript.Extent.Height - _transcript.Viewport.Height - 1;
     }
 
     /// <summary>

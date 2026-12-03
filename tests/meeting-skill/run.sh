@@ -481,8 +481,8 @@ dir_WhenNoCurrent_Fails() {
 }
 
 # Заглушка powershell.exe для meeting-start: пишет переданные имя, словарь и корень в start.args; если подготовлен
-# start.next — через секунду кладёт его в current.json корня, как встреча, начатая кнопкой «Начать запись»; если подготовлен
-# start.closed — через секунду кладёт window-closed, как окно, закрытое без старта. Была ли отметка прошлого окна
+# start.next — через секунду кладёт его в current.json корня, как встреча, начатая кнопкой «Начать запись»; если
+# подготовлен start.closed — через секунду кладёт window-closed, как окно, закрытое без старта. Была ли отметка прошлого окна
 # в момент открытия — в start.stale.
 stub_start() {
     rm -rf "$work/stub-start" "$work/start.args" "$work/start.next" "$work/start.closed" "$work/start.stale" \
