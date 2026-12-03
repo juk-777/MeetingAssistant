@@ -589,7 +589,7 @@ start_WhenScreenGiven_PassesItToWindow() {
     done
 }
 
-# Уведомления включает галка окна: ключ --notify прошлых версий — отказ, а не молчаливое «без уведомлений».
+# Уведомления включает переключатель окна: ключ --notify прошлых версий — отказ, а не молчаливое «без уведомлений».
 start_WhenNotifyGiven_RefusesAsUnknownKeyWithoutWindow() {
     stub_start
 
