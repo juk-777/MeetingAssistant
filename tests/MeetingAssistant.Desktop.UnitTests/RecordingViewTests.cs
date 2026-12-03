@@ -25,12 +25,14 @@ public sealed class RecordingViewTests
     [Fact]
     public Task Update_AfterHandScrollToEnd_KeepsNewestInView() => InWindow((window, view, transcript) =>
     {
-        Show(window, view, 10);
+        Show(window, view, 8);
+        double before = MaxOffset(transcript);
         ScrollTo(window, transcript, 0);
-        ScrollTo(window, transcript, MaxOffset(transcript));
+        ScrollTo(window, transcript, before);
 
-        Show(window, view, 11);
+        Show(window, view, 9);
 
+        MaxOffset(transcript).ShouldBeGreaterThan(before);
         transcript.Offset.Y.ShouldBe(MaxOffset(transcript), 1);
     });
 
