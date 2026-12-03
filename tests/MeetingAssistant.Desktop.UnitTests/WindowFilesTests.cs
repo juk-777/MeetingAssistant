@@ -21,16 +21,18 @@ public sealed class WindowFilesTests : IDisposable
         file.Read().ShouldBe(settings);
     }
 
-    [Fact]
-    public void RememberTheme_KeepsSavedDevicesAndWritesTheme()
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public void RememberTheme_KeepsSavedDevicesAndWritesTheme(bool savedDark, bool dark)
     {
         var file = new WindowSettingsFile(Path.Combine(_directory, WindowSettingsFile.FileName));
-        var saved = new WindowSettings(new RememberedDevice("mic", "Гарнитура"), null, true);
+        var saved = new WindowSettings(new RememberedDevice("mic", "Гарнитура"), null, true, savedDark);
         file.Write(saved);
 
-        file.RememberTheme(dark: true);
+        file.RememberTheme(dark);
 
-        file.Read().ShouldBe(saved with { Dark = true });
+        file.Read().ShouldBe(saved with { Dark = dark });
     }
 
     [Fact]
