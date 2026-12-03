@@ -13,12 +13,24 @@ public sealed class RecordingViewTests
     private const double WindowHeight = 700;
 
     [Fact]
-    public Task Update_WhenScrolledToEnd_KeepsNewestUtteranceInView() => InWindow((window, view, transcript) =>
+    public Task Update_FromStart_KeepsNewestInView() => InWindow((window, view, transcript) =>
     {
         Show(window, view, 10);
-        Show(window, view, 11);
 
         transcript.Offset.Y.ShouldBeGreaterThan(0);
+        transcript.Offset.Y.ShouldBe(MaxOffset(transcript), 1);
+    });
+
+    // Прокрутку, возвращённую вниз рукой, Avalonia сама за концом не ведёт, в отличие от прокрутки к концу из кода.
+    [Fact]
+    public Task Update_AfterHandScrollToEnd_KeepsNewestInView() => InWindow((window, view, transcript) =>
+    {
+        Show(window, view, 10);
+        ScrollTo(window, transcript, 0);
+        ScrollTo(window, transcript, MaxOffset(transcript));
+
+        Show(window, view, 11);
+
         transcript.Offset.Y.ShouldBe(MaxOffset(transcript), 1);
     });
 
@@ -34,7 +46,7 @@ public sealed class RecordingViewTests
     });
 
     [Fact]
-    public Task ShowFinished_WhenScrolledToEnd_KeepsNewestUtteranceInView() => InWindow((window, view, transcript) =>
+    public Task ShowFinished_WhenAtEnd_KeepsNewestInView() => InWindow((window, view, transcript) =>
     {
         Show(window, view, 10);
         double before = MaxOffset(transcript);
@@ -59,7 +71,7 @@ public sealed class RecordingViewTests
     });
 
     [Fact]
-    public Task WindowShrink_WhenScrolledBackToEndByHand_KeepsNewestUtteranceInView() => InWindow((window, view, transcript) =>
+    public Task WindowShrink_AfterHandScrollToEnd_KeepsNewestInView() => InWindow((window, view, transcript) =>
     {
         Show(window, view, 10);
         double before = MaxOffset(transcript);
