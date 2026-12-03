@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Threading;
 using MeetingAssistant.Desktop.Form;
@@ -42,7 +43,7 @@ internal sealed class RecordingWindow : Window
         SizeToContent = SizeToContent.Height;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
         Background = Ui.Background;
-        Content = new Border { Padding = new Avalonia.Thickness(20), Child = _loading };
+        Content = new Border { Padding = new Thickness(20), Child = _loading };
 
         Opened += async (_, _) => await Guarded(Prepare);
         Closing += OnClosing;
@@ -99,6 +100,7 @@ internal sealed class RecordingWindow : Window
         _formView.Start.Click += async (_, _) => await Guarded(Start);
         _formView.SetStatus("Загрузка модели распознавания…", Ui.Muted);
         Content = _formView;
+        CenterAfterLayout();
 
         try
         {
@@ -147,6 +149,26 @@ internal sealed class RecordingWindow : Window
         return _settings.Read() with { Dark = dark };
     }
 
+    /// <summary>
+    /// По центру рабочей области экрана после раскладки нового содержимого: центр при открытии считался по окну
+    /// с одной строкой загрузки, а форма и ход записи выше.
+    /// </summary>
+    private void CenterAfterLayout() => Dispatcher.UIThread.Post(
+        () =>
+        {
+            if (Screens.ScreenFromWindow(this) is not { } screen)
+            {
+                return;
+            }
+
+            PixelRect area = screen.WorkingArea;
+            PixelSize size = PixelSize.FromSize(Bounds.Size, DesktopScaling);
+            Position = new PixelPoint(
+                area.X + Math.Max(0, (area.Width - size.Width) / 2),
+                area.Y + Math.Max(0, (area.Height - size.Height) / 2));
+        },
+        DispatcherPriority.Loaded);
+
     private void Refresh() => _formView?.SetCanStart(_form?.CanStart == true && _session?.DevicesHeld != true);
 
     private async Task Start()
@@ -193,6 +215,7 @@ internal sealed class RecordingWindow : Window
         var view = new RecordingView(started.Directory, started.Microphone, started.SystemSound, started.Warning, Ui.ThemeButton(SwitchTheme));
         _recordingView = view;
         Content = view;
+        CenterAfterLayout();
 
         var clock = Stopwatch.StartNew();
         var timer = new DispatcherTimer { Interval = ProgressInterval };
