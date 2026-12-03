@@ -59,10 +59,12 @@ public sealed class RecordingViewTests
     });
 
     [Fact]
-    public Task WindowShrink_WhenScrolledToEnd_KeepsNewestUtteranceInView() => InWindow((window, view, transcript) =>
+    public Task WindowShrink_WhenScrolledBackToEndByHand_KeepsNewestUtteranceInView() => InWindow((window, view, transcript) =>
     {
         Show(window, view, 10);
         double before = MaxOffset(transcript);
+        ScrollTo(window, transcript, 0);
+        ScrollTo(window, transcript, before);
 
         window.Height = WindowHeight - 100;
         Settle(window);
