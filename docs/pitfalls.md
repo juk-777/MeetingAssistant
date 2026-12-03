@@ -31,6 +31,13 @@
 - **Консольная точка входа:** System.CommandLine 2.0 после Ctrl+C даёт действию 2 с (`InvocationConfiguration.ProcessTerminationTimeout`), потом завершает процесс — дочистку ставить явным сроком. Опции с `ValidateOnStart` без `host.StartAsync` (и без `ConsoleLifetime`, который сам ловит Ctrl+C) проверяет `services.GetRequiredService<IStartupValidator>().Validate()`.
 - **NAudio 3.x:** `ISampleProvider.Read(Span<float>)` вместо `(float[], int, int)`; PCM 16 пишется множителем 32767, читается делителем 32768 — круговой путь неточен, сравнивать с допуском. `WasapiRecorder.CaptureAsync` (`NAudio.Wasapi` 3.3.0) пакеты с флагом `Silent` не отдаёт вовсе (их отдаёт только `DataAvailable`); аудиоклиент создаётся в `Build()`, инициализируется на первом `MoveNext` — отказ устройства возможен в обоих местах.
 - **Avalonia 12.1.5 (.NET 10, проверено 20.11.2026):** на Linux без `DISPLAY` и `WAYLAND_DISPLAY` `StartWithClassicDesktopLifetime` падает необработанным `System.Exception: XOpenDisplay failed` — проверять дисплей до запуска (`meeting-window` выходит строкой и кодом 2). Пакеты SkiaSharp и HarfBuzz кладут в `runtimes/win-x64/native` свои `.pdb` (около 100 МБ): без фильтра они копируются в каждую сборку и публикацию, а в WSL копирование `libSkiaSharp.pdb` в каталог тестов падало «Cannot allocate memory» с повтором — снимаются в `Directory.Build.targets` (`RuntimeTargetsCopyLocalItems`, `NativeCopyLocalItems` с `.pdb`). `TextBox.Watermark` устарел — `PlaceholderText`.
+- **Прокрутка Avalonia 12.1.5 (проверено 03.12.2026, Avalonia.Headless):** после `ScrollViewer.ScrollToEnd` смещение
+  хранится как бесконечность и прижимается к концу при каждом изменении размеров — конец держится сам и при росте
+  содержимого, и при сжатии области; смещение, заданное числом (прокрутка рукой), Avalonia за концом не ведёт. Тест
+  следования за концом поэтому идёт через прокрутку рукой, иначе обработчик ничем не закреплён. `ScrollToEnd` из
+  `ScrollChanged` — постом после раскладки: тест ждёт его двумя проходами `Dispatcher.UIThread.RunJobs()` и
+  `UpdateLayout()`. `HeadlessUnitTestSession.StartNew(тип)` берёт изоляцию `PerTest`: приложение, тема и диспетчер
+  поднимаются на каждый тест заново, общим остаётся только статическое состояние.
 - **Список источников `libpulse` (асинхронный API, libpulse 17, сервер WSLg, проверено 20.11.2026):** в `pa_source_info` и `pa_server_info` стабильны только поля до первой структуры переменной длины (`pa_cvolume`, `pa_channel_map`): имя источника — смещение 0, описание — 16; у сервера `default_sink_name` — 48, `default_source_name` — 56 (x86-64). Монитор узнаётся по суффиксу `.monitor` имени, а не по `monitor_of_sink`. В WSL `pactl` нет.
 
 ## Замеры

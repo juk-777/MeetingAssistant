@@ -38,7 +38,8 @@
 
 ## Тесты
 
-- **Набор:** xunit.v3 на Microsoft.Testing.Platform, Shouldly, NSubstitute для портов. Прогон — `scripts/test.sh`:
+- **Набор:** xunit.v3 на Microsoft.Testing.Platform, Shouldly, NSubstitute для портов; виды окна записи — без экрана
+  (Avalonia.Headless, `HeadlessUi` в тестах Desktop). Прогон — `scripts/test.sh`:
   `dotnet test` на SDK 10 с xunit.v3 находит ноль тестов, поэтому тестовые приложения запускаются напрямую.
   Один проект — `dotnet run --project tests/<проект>`. Ключи сборки (`-m:1`, `-v`) этой командой уходят тестовому
   приложению, а не MSBuild: собрать отдельно `dotnet build`, затем `dotnet run --no-build --project …`.
