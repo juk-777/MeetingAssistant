@@ -39,10 +39,10 @@ public sealed class RecordingViewTests
     [Fact]
     public Task Update_WhenScrolledUp_KeepsPosition() => InWindow((window, view, transcript) =>
     {
-        Show(window, view, 10);
+        Show(window, view, 8);
         ScrollTo(window, transcript, 0);
 
-        Show(window, view, 11);
+        Show(window, view, 9);
 
         transcript.Offset.Y.ShouldBe(0);
     });
