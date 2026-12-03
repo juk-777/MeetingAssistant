@@ -82,7 +82,7 @@ tests/
   MeetingAssistant.Domain.UnitTests/
   MeetingAssistant.Application.UnitTests/
   MeetingAssistant.Infrastructure.IntegrationTests/  ← настоящие модели sherpa-onnx и файлы во временном каталоге
-  MeetingAssistant.Desktop.UnitTests/                ← логика формы окна, window.json, отметки, ход записи
+  MeetingAssistant.Desktop.UnitTests/                ← логика формы окна, window.json, отметки, ход записи, вид без экрана
   MeetingAssistant.ArchitectureTests/                ← правило зависимостей слоёв (NetArchTest)
 ```
 
@@ -147,7 +147,8 @@ tests/
     освобождает только чтение записи.
   - Вид: светлая или тёмная тема (кнопка в шапке, по умолчанию светлая, тема системы не берётся), свои цвета
     поверх Fluent — общие кисти `Views/Ui`, смена темы меняет их цвет на месте. Форма и ход записи — виды
-    `FormView` и `RecordingView` без логики записи: их можно отрисовать в картинку без экрана (Avalonia.Headless).
+    `FormView` и `RecordingView` без логики записи: их можно отрисовать без экрана (Avalonia.Headless), так идут и
+    тесты вида.
   - Ход записи: время и кнопка «Открыть папку» встречи (путь на экран не выводится), пик каждого канала за 100 мс
     (декоратор источника звука), число фраз и последние 10 строк (подписчик `UtteranceRecorded`). После конца записи
     «Новая встреча» запускает окно заново новым процессом с той же формой (`RecordingForm.Next`): встреча, итог и
