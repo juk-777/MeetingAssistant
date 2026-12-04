@@ -105,24 +105,18 @@
   <Folder Name="/Solution Items/plugins/meeting/skills/meeting/scripts/">
     <File Path="plugins/meeting/skills/meeting/scripts/check-app-version" />
     <File Path="plugins/meeting/skills/meeting/scripts/current-field" />
-    <File Path="plugins/meeting/skills/meeting/scripts/hint-answer" />
-    <File Path="plugins/meeting/skills/meeting/scripts/hint-window" />
     <File Path="plugins/meeting/skills/meeting/scripts/linux-setting" />
     <File Path="plugins/meeting/skills/meeting/scripts/linux-terminal" />
     <File Path="plugins/meeting/skills/meeting/scripts/linux-window" />
-    <File Path="plugins/meeting/skills/meeting/scripts/meeting-candidate" />
     <File Path="plugins/meeting/skills/meeting/scripts/meeting-dir" />
     <File Path="plugins/meeting/skills/meeting/scripts/meeting-hint" />
     <File Path="plugins/meeting/skills/meeting/scripts/meeting-install" />
-    <File Path="plugins/meeting/skills/meeting/scripts/meeting-interviewer" />
     <File Path="plugins/meeting/skills/meeting/scripts/meeting-mark" />
-    <File Path="plugins/meeting/skills/meeting/scripts/meeting-mode" />
     <File Path="plugins/meeting/skills/meeting/scripts/meeting-notify" />
     <File Path="plugins/meeting/skills/meeting/scripts/meeting-refine" />
     <File Path="plugins/meeting/skills/meeting/scripts/meeting-start" />
     <File Path="plugins/meeting/skills/meeting/scripts/meeting-watch" />
     <File Path="plugins/meeting/skills/meeting/scripts/platform" />
-    <File Path="plugins/meeting/skills/meeting/scripts/screen-describe" />
     <File Path="plugins/meeting/skills/meeting/scripts/windows-path" />
   </Folder>
   <Folder Name="/Solution Items/prototype/">

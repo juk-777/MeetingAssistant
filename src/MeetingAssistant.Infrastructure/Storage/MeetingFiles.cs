@@ -1,6 +1,5 @@
 using System.Globalization;
 using System.Text;
-using System.Text.RegularExpressions;
 using MeetingAssistant.Application.Meetings;
 using MeetingAssistant.Domain.Meetings;
 
@@ -43,16 +42,15 @@ internal sealed class EventsFile(MeetingDirectory meetingDirectory) : IWakeEvent
 /// <summary>
 /// Строки файлов встречи; формат читает скилл <c>/meeting</c> (<c>docs/architecture.md</c>).
 /// </summary>
-internal static partial class MeetingFileFormat
+internal static class MeetingFileFormat
 {
     public const string EndOfRecording = "конец записи";
 
-    // Не повод пробуждения сессии: его читает окно подсказок интервьюеру, и с другими поводами он не сочетается.
+    // Не повод пробуждения сессии: с другими поводами он не сочетается, `meeting-watch` его строку пропускает.
     public const string AnswerEndReason = "конец ответа";
 
     public static string Transcript(Utterance utterance) =>
-        $"{utterance.Number}\t{Epoch(utterance.RecognizedAt)}\t[{Timecode(utterance.Span.Start)}] " +
-        $"{ChannelName(utterance.Channel)}: {SingleLine(utterance.Text)}";
+        $"{utterance.Number}\t{Epoch(utterance.RecognizedAt)}\t{UtteranceLine.Format(utterance)}";
 
     public static string Wake(SessionWakeRequested wake) =>
         $"{Epoch(wake.At)}\t{wake.UtteranceNumber}\t{string.Join(',', wake.Reasons.Select(ReasonName))}";
@@ -70,16 +68,6 @@ internal static partial class MeetingFileFormat
         return string.Create(CultureInfo.InvariantCulture, $"{milliseconds / 1000}.{milliseconds % 1000:D3}");
     }
 
-    private static string Timecode(TimeSpan start) =>
-        string.Create(CultureInfo.InvariantCulture, $"{(int)start.TotalHours:D2}:{start.Minutes:D2}:{start.Seconds:D2}");
-
-    private static string ChannelName(Channel channel) => channel switch
-    {
-        Channel.Me => "Я",
-        Channel.Others => "Собеседники",
-        _ => throw new ArgumentOutOfRangeException(nameof(channel), channel, "Неизвестный канал."),
-    };
-
     private static string ReasonName(WakeReason reason) => reason switch
     {
         WakeReason.Address => "обращение",
@@ -88,11 +76,6 @@ internal static partial class MeetingFileFormat
         WakeReason.AccumulatedSpeech => "накопилось",
         _ => throw new ArgumentOutOfRangeException(nameof(reason), reason, "Неизвестный повод."),
     };
-
-    private static string SingleLine(string text) => LineBreaks().Replace(text, " ");
-
-    [GeneratedRegex(@"[\t\r\n]+")]
-    private static partial Regex LineBreaks();
 }
 
 /// <summary>

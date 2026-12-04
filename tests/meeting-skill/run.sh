@@ -481,7 +481,7 @@ dir_WhenNoCurrent_Fails() {
 }
 
 # Заглушка powershell.exe для meeting-start: время открытия окна (нс) пишет в start.launched, переданные имя, словарь,
-# корень, экран и метку - в start.args; если
+# корень, путь claude, метку и дистрибутив claude - в start.args; если
 # подготовлен start.next - через секунду кладёт его в current.json корня и отметку session с меткой в каталог этой
 # встречи, как окно по «Начать запись» (при start.nomark - без отметки, как окно, не знающее метки); если подготовлен
 # start.foreign - кладёт его в current.json раньше, как встреча окна другой сессии; если подготовлен start.closed -
@@ -493,8 +493,8 @@ stub_start() {
     cat > "$work/stub-start/powershell.exe" <<EOF
 #!/usr/bin/env bash
 date +%s%N > "$work/start.launched"
-printf '%s\n%s\n%s\n%s\n%s\n' "\$MEETING_START_NAME" "\$MEETING_START_GLOSSARY" "\$MEETING_START_ROOT" "\$MEETING_START_SCREEN" \
-    "\$MEETING_START_SESSION" > "$work/start.args"
+printf '%s\n%s\n%s\n%s\n%s\n%s\n' "\$MEETING_START_NAME" "\$MEETING_START_GLOSSARY" "\$MEETING_START_ROOT" "\$MEETING_START_CLAUDE" \
+    "\$MEETING_START_SESSION" "\$MEETING_START_CLAUDE_WSL" > "$work/start.args"
 delay=1
 if [ -f "$work/start.foreign" ]; then
     ( sleep 1; cp "$work/start.foreign" "$work/start-root/current.json" ) > /dev/null 2>&1 &
@@ -642,23 +642,32 @@ start_WhenGlossaryGiven_PassesItAndRootAsWindowsPaths() {
         { cat "$work/paths.calls"; return 1; }
 }
 
-start_WhenScreenGiven_PassesItToWindow() {
-    local args expected
-    for args in '' '--screen' '--screen 2' 'словарь.txt --screen'; do
-        new_meeting
+# Окно Windows зовёт claude сессии из WSL через wsl.exe: путь внутри дистрибутива и его имя.
+start_WhenClaudeInWslPath_PassesItAndDistributionToWindow() {
+    new_meeting
+    stub_start
+    current_json "$work/start.next" new "$meeting"
+    printf '#!/usr/bin/env bash\n' > "$work/stub-start/claude"
+    chmod +x "$work/stub-start/claude"
+
+    PATH="$work/stub-start:$PATH" WSL_DISTRO_NAME=Ubuntu-24.04 MEETINGS_ROOT="$work/start-root" MEETING_START_TIMEOUT=5 \
+        timeout 15 bash "$bin/meeting-start" 'x' > /dev/null || return 1
+
+    [ "$(sed -n 4p "$work/start.args")" = "$work/stub-start/claude" ] || { cat "$work/start.args"; return 1; }
+    [ "$(sed -n 6p "$work/start.args")" = Ubuntu-24.04 ] || { cat "$work/start.args"; return 1; }
+}
+
+# Режим собеседования и экран выбираются в окне: ключи прошлых версий - отказ до окна, а не тихая рабочая встреча.
+start_WhenModeOrScreenGiven_RefusesWithoutWindow() {
+    local key code
+    for key in --mode --screen --notes --context --model --screen-model; do
         stub_start
-        current_json "$work/start.next" "new${#args}" "$meeting"
-        touch "$work/словарь.txt"
-        case $args in
-            '') expected='' ;;
-            *2) expected=2 ;;
-            *) expected=on ;;
-        esac
-        # shellcheck disable=SC2086 # ключи — словами
-        (cd "$work" && PATH="$work/stub-start:$PATH" MEETINGS_ROOT="$work/start-root" MEETING_START_TIMEOUT=5 \
-            timeout 15 bash "$bin/meeting-start" 'x' $args > /dev/null) || { echo "аргументы: $args"; return 1; }
-        [ "$(sed -n 4p "$work/start.args")" = "$expected" ] || { echo "аргументы: $args"; cat "$work/start.args"; return 1; }
-        [ "$(head -1 "$work/start.args")" = x ] || { echo "аргументы: $args"; cat "$work/start.args"; return 1; }
+        code=0
+        PATH="$work/stub-start:$PATH" MEETINGS_ROOT="$work/start-root" MEETING_START_TIMEOUT=5 \
+            timeout 15 bash "$bin/meeting-start" 'x' "$key" candidate > /dev/null 2> "$work/start.err" || code=$?
+        [ "$code" -eq 2 ] || { echo "$key: код $code"; return 1; }
+        grep -qF 'выбираются в окне записи' "$work/start.err" || { echo "$key:"; cat "$work/start.err"; return 1; }
+        [ ! -e "$work/start.launched" ] || { echo "$key: окно открылось"; return 1; }
     done
 }
 
@@ -1620,8 +1629,8 @@ linuxsetup_WhenWhisperChecksumWrong_RefusesAndDoesNotPlaceIt() {
     [ ! -e "$home/.local/share/meeting-assistant/models/$whisper" ] || { echo "Whisper поставлен"; return 1; }
 }
 
-# Скилл на Linux. PATH — каталог ссылок на программы машины без powershell.exe, эмуляторов терминала и notify-send
-# (WSL видит Windows, у разработчика на Linux есть настоящий терминал), впереди — заглушки теста.
+# Скилл на Linux. PATH - каталог ссылок на программы машины без powershell.exe, эмуляторов терминала, notify-send и
+# claude (WSL видит Windows, у разработчика на Linux есть настоящий терминал и claude), впереди - заглушки теста.
 linux_bin() {
     [ ! -d "$work/linux-bin" ] || return 0
     mkdir -p "$work/linux-bin"
@@ -1632,7 +1641,7 @@ linux_bin() {
         for file in "$dir"/*; do
             name=${file##*/}
             case $name in
-                powershell.exe | x-terminal-emulator | gnome-terminal | konsole | xfce4-terminal | xterm | notify-send) continue ;;
+                powershell.exe | x-terminal-emulator | gnome-terminal | konsole | xfce4-terminal | xterm | notify-send | claude) continue ;;
             esac
             if [ -x "$file" ] && [ ! -d "$file" ] && [ ! -e "$work/linux-bin/$name" ]; then
                 ln -s "$file" "$work/linux-bin/$name"
@@ -1755,12 +1764,15 @@ linuxstart_WhenNewMeetingAppears_PassesNameAsIsAndPrintsIt() {
         { cat "$work/linux-meeting.env"; return 1; }
 }
 
-linuxstart_WhenScreenGiven_PassesItToWindow() {
+linuxstart_WhenClaudeInPath_PassesItToWindow() {
     linux_installed || return 1
     new_meeting
     current_json "$work/start.next" new "$meeting"
-    MEETING_START_TIMEOUT=5 linux_skill "$work/stub-none" meeting-start 'x' --screen > /dev/null || return 1
-    [ "$(sed 4d "$work/linux-window.args")" = "$(printf '%s\n' --name x --session --screen)" ] ||
+    mkdir -p "$work/stub-claude"
+    printf '#!/usr/bin/env bash\n' > "$work/stub-claude/claude"
+    chmod +x "$work/stub-claude/claude"
+    MEETING_START_TIMEOUT=5 linux_skill "$work/stub-claude" meeting-start 'x' > /dev/null || return 1
+    [ "$(sed 4d "$work/linux-window.args")" = "$(printf '%s\n' --name x --session --claude "$work/stub-claude/claude")" ] ||
         { cat "$work/linux-window.args"; return 1; }
 }
 
@@ -2098,574 +2110,6 @@ release_WhenTagIsNotVersion_Refuses() {
     done
 }
 
-# stub_claude <пауза> <куски ответа…>: двойник `claude -p` — запрос (stdin), аргументы и системный промпт пишет в
-# claude.prompt, claude.args и claude.system, ответ отдаёт строками stream-json по куску с паузой перед каждым. Кусок —
-# уже в виде JSON-строки. Вызов описания экрана (с --input-format) пишет вход и аргументы в claude.describe.* и отвечает
-# текстом по номеру вызова (stub_describe).
-stub_claude() {
-    local pause=$1 part
-    shift
-    : > "$work/claude.parts"
-    for part in "$@"; do printf '%s\n' "$part" >> "$work/claude.parts"; done
-    cat > "$work/claude" << EOF
-#!/usr/bin/env bash
-if [[ " \$* " == *" --input-format "* ]]; then
-    number=\$(( \$(cat "$work/claude.describe.count" 2> /dev/null || echo 0) + 1 ))
-    echo "\$number" > "$work/claude.describe.count"
-    cat > "$work/claude.describe.input.\$number"
-    # Что уже описано к началу вызова: второе описание начинается только после первого.
-    cat "$meeting/screen.md" > "$work/claude.describe.seen.\$number" 2> /dev/null
-    printf '%s\n' "\$*" >> "$work/claude.describe.args"
-    sleep "\$(cat "$work/claude.describe.pause" 2> /dev/null || echo 0)"
-    answer="$work/claude.describe.\$number"
-    [ -f "\$answer" ] || answer="$work/claude.describe.last"
-    printf '{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"%s"}}}\n' "\$(cat "\$answer" 2> /dev/null)"
-    printf '{"type":"result","subtype":"success"}\n'
-    exit 0
-fi
-cat > "$work/claude.prompt"
-printf '%s\n' "\$*" >> "$work/claude.args"
-while [ \$# -gt 0 ]; do
-    [ "\$1" != --system-prompt-file ] || cp "\$2" "$work/claude.system"
-    shift
-done
-while IFS= read -r part; do
-    sleep $pause
-    printf '{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"%s"}}}\n' "\$part"
-done < "$work/claude.parts"
-printf '{"type":"result","subtype":"success"}\n'
-EOF
-    chmod +x "$work/claude"
-    rm -f "$work/claude.args" "$work/claude.prompt" "$work/claude.system" "$work"/claude.describe.*
-    # Уведомление — заглушкой powershell.exe, которая копит тексты: видно, сколько их было. Как настоящий
-    # powershell.exe, она читает свой stdin: унаследованный поток ответа она бы съела.
-    mkdir -p "$work/stub-ps-many"
-    printf '#!/usr/bin/env bash\ntimeout 2 cat > /dev/null\nprintf "%%s\\n" "$MEETING_NOTIFY_TEXT" >> "%s/notify.all"\n' "$work" > "$work/stub-ps-many/powershell.exe"
-    chmod +x "$work/stub-ps-many/powershell.exe"
-    rm -f "$work/notify.all"
-}
-
-# start_candidate: meeting-candidate на встрече $meeting с двойником claude, уведомления встречи включены; ждёт
-# строку приветствия — строки, дописанные до неё, скрипт считает прошлыми. С --no-transcript встреча стартует без
-# транскрипта: удалять его после старта нельзя, окно может проверить файл до удаления, а прочитать после.
-start_candidate() {
-    touch "$meeting/notify"
-    [ "${1-}" = --no-transcript ] || : >> "$meeting/transcript.md"
-    : >> "$meeting/events.log"
-    MEETING_CLAUDE="$work/claude" PATH="$work/stub-ps-many:$PATH" \
-        bash "$bin/meeting-candidate" "$meeting" > "$work/candidate.out" 2>&1 &
-    candidate_pid=$!
-    watchers+=("$candidate_pid")
-    wait_lines "$work/candidate.out" 1
-}
-
-# say <номер> <Я|Собеседники> <текст>
-say() {
-    printf '%s\t1762774261.%03d\t[00:00:%02d] %s: %s\n' "$1" "$1" "$1" "$2" "$3" >> "$meeting/transcript.md"
-}
-
-# wait_file_text <файл> <текст>: ждёт, пока в файле появится текст.
-wait_file_text() {
-    local deadline=$((SECONDS + LIMIT_SECONDS))
-    until grep -qF -- "$2" "$1" 2> /dev/null || [ $SECONDS -ge $deadline ]; do sleep 0.1; done
-    grep -qF -- "$2" "$1" 2> /dev/null || { echo "нет «$2» в $(basename "$1"):"; cat "$1" 2> /dev/null; return 1; }
-}
-
-candidate_WhenInterviewerAsksWithoutQuestionMark_StreamsAnswerAndJournals() {
-    new_meeting
-    stub_claude 0.05 'Суть: опыт с Kafka' '\n- партиции \"по ключу\"' '\n- Да'
-    start_candidate
-
-    say 1 Собеседники 'Расскажите о своём опыте с Kafka.'
-    end_of_recording 1
-
-    expect_exit "$candidate_pid" 0 || return 1
-    local expected
-    expected=$(printf '## [00:00:01] Расскажите о своём опыте с Kafka.\n\nСуть: опыт с Kafka\n- партиции "по ключу"\n- Да')
-    [ "$(cat "$meeting/candidate.md")" = "$expected" ] || { cat "$meeting/candidate.md"; return 1; }
-    grep -qF -- '- партиции "по ключу"' "$work/candidate.out" || { cat "$work/candidate.out"; return 1; }
-}
-
-candidate_WhenOwnOrShortUtterance_DoesNotCallModel() {
-    new_meeting
-    stub_claude 0 'ответ'
-    start_candidate
-
-    say 1 Я 'Расскажу о своём опыте с Kafka подробно'
-    say 2 Собеседники 'Да, хорошо'
-    end_of_recording 2
-
-    expect_exit "$candidate_pid" 0 || return 1
-    [ ! -e "$work/claude.args" ] || { echo "модель вызвана: $(cat "$work/claude.args")"; return 1; }
-    [ ! -e "$meeting/candidate.md" ] || { cat "$meeting/candidate.md"; return 1; }
-}
-
-candidate_WhenLinesBeforeStart_DoesNotAnswerThem() {
-    new_meeting
-    stub_claude 0 'ответ'
-    say 1 Собеседники 'Расскажите о себе подробно'
-    start_candidate
-
-    end_of_recording 1
-
-    expect_exit "$candidate_pid" 0 || return 1
-    [ ! -e "$work/claude.args" ] || { echo "модель вызвана: $(cat "$work/claude.args")"; return 1; }
-}
-
-candidate_WhenNewUtteranceDuringAnswer_CancelsPreviousAnswer() {
-    new_meeting
-    stub_claude 0.6 'Суть: первая' '\n- тезис' '\n- ещё'
-    start_candidate
-
-    say 1 Собеседники 'Расскажите о своём опыте с Kafka.'
-    wait_file_text "$work/candidate.out" 'Суть: первая' || return 1
-    say 2 Собеседники 'А как вы делали партиционирование?'
-    wait_file_text "$meeting/candidate.md" '[00:00:02]' || return 1
-    end_of_recording 2
-
-    expect_exit "$candidate_pid" 0 || return 1
-    grep -qF 'Суть: первая … (прервано)' "$meeting/candidate.md" || { cat "$meeting/candidate.md"; return 1; }
-    [ "$(grep -c '^## ' "$meeting/candidate.md")" -eq 2 ] || { cat "$meeting/candidate.md"; return 1; }
-    [ "$(grep -c '' "$work/claude.args")" -eq 2 ] || { echo "вызовов: $(grep -c '' "$work/claude.args")"; return 1; }
-}
-
-candidate_WhenFirstLineComplete_NotifiesItOnce() {
-    new_meeting
-    stub_claude 0.05 'Суть: шардирование' '\n- тезис один' '\n- тезис два'
-    start_candidate
-
-    say 1 Собеседники 'Как бы вы масштабировали сервис?'
-    end_of_recording 1
-
-    expect_exit "$candidate_pid" 0 || return 1
-    wait_file_text "$work/notify.all" 'Суть: шардирование' || return 1
-    sleep 0.3
-    [ "$(cat "$work/notify.all")" = "Суть: шардирование" ] || { cat "$work/notify.all"; return 1; }
-}
-
-candidate_WhenModelAnswersDash_JournalsNoAnswerWithoutNotification() {
-    new_meeting
-    stub_claude 0 '-'
-    start_candidate
-
-    say 1 Собеседники 'Подождите секунду, я найду ссылку'
-    end_of_recording 1
-
-    expect_exit "$candidate_pid" 0 || return 1
-    grep -qF '(нет ответа)' "$meeting/candidate.md" || { cat "$meeting/candidate.md"; return 1; }
-    sleep 0.3
-    [ ! -e "$work/notify.all" ] || { echo "уведомление: $(cat "$work/notify.all")"; return 1; }
-}
-
-candidate_WhenModeAndNotesGiven_PassesModelContextAndNotes() {
-    new_meeting
-    stub_claude 0 'ответ'
-    printf '{"mode": "candidate", "context": "системный \\"дизайн\\"", "model": "sonnet"}' > "$meeting/mode.json"
-    printf '# резюме.md\n\nПять лет на .NET\n' > "$meeting/notes.md"
-    start_candidate
-
-    say 1 Собеседники 'Расскажите о своём опыте с .NET'
-    end_of_recording 1
-
-    expect_exit "$candidate_pid" 0 || return 1
-    grep -q -- '--model sonnet --effort low' "$work/claude.args" || { cat "$work/claude.args"; return 1; }
-    grep -qF 'Контекст собеседования: системный "дизайн"' "$work/claude.system" || { cat "$work/claude.system"; return 1; }
-    grep -qF 'Пять лет на .NET' "$work/claude.system" || { cat "$work/claude.system"; return 1; }
-    grep -qF 'Последняя реплика интервьюера: Расскажите о своём опыте с .NET' "$work/claude.prompt" ||
-        { cat "$work/claude.prompt"; return 1; }
-}
-
-# stub_describe <номер вызова|last> <текст JSON-строкой>: ответ двойника на описание экрана; last — на вызовы без
-# своего ответа. Вызывать после stub_claude: он чистит claude.describe.*.
-stub_describe() {
-    printf '%s' "$2" > "$work/claude.describe.$1"
-}
-
-# screen_change <чч-мм-сс> <содержимое>: смена экрана, как её пишет приложение, — снимок, затем строка screen.log.
-screen_change() {
-    mkdir -p "$meeting/screen"
-    printf '%s' "$2" > "$meeting/screen/$1.png"
-    printf '1762774270.000\t%s.png\n' "$1" >> "$meeting/screen.log"
-}
-
-candidate_WhenScreenChanged_DescribesItAndAddsItToNextAnswer() {
-    new_meeting
-    stub_claude 0 'Суть: складывает'
-    stub_describe last 'Код:\n    return a + b'
-    start_candidate
-
-    screen_change 00-00-05 'снимок-один'
-    wait_file_text "$meeting/screen.md" '## [00:00:05] экран' || return 1
-    say 6 Собеседники 'Что делает этот код на экране?'
-    end_of_recording 6
-
-    expect_exit "$candidate_pid" 0 || return 1
-    grep -q -- '--model haiku --effort low' "$work/claude.describe.args" || { cat "$work/claude.describe.args"; return 1; }
-    grep -qF "$(printf 'снимок-один' | base64 -w0)" "$work/claude.describe.input.1" ||
-        { cat "$work/claude.describe.input.1"; return 1; }
-    grep -qF 'Экран встречи (описание снимка на [00:00:05]):' "$work/claude.prompt" || { cat "$work/claude.prompt"; return 1; }
-    grep -qxF '    return a + b' "$work/claude.prompt" || { cat "$work/claude.prompt"; return 1; }
-    # Код без задачи — не повод для подсказки: ответ один, на вопрос.
-    [ "$(grep -c '^## ' "$meeting/candidate.md")" -eq 1 ] || { cat "$meeting/candidate.md"; return 1; }
-}
-
-candidate_WhenScreenModelSet_DescribesWithIt() {
-    new_meeting
-    stub_claude 0 'ответ'
-    stub_describe last 'Код:\nx = 1'
-    printf '{"mode": "candidate", "context": "", "model": "opus", "screenModel": "sonnet"}' > "$meeting/mode.json"
-    start_candidate
-
-    screen_change 00-00-05 'снимок'
-    wait_file_text "$meeting/screen.md" '## [00:00:05] экран' || return 1
-    end_of_recording 0
-
-    expect_exit "$candidate_pid" 0 || return 1
-    grep -q -- '--model sonnet --effort low' "$work/claude.describe.args" || { cat "$work/claude.describe.args"; return 1; }
-}
-
-candidate_WhenNewTaskOnScreen_HintsOnceWithoutQuestion() {
-    new_meeting
-    stub_claude 0 'Ход: хеш-таблица' '\n- O(n)'
-    stub_describe 1 'Задача:\nНайти два числа с суммой target'
-    # Та же задача другими пустыми строками — не новая задача.
-    stub_describe 2 'Задача:\n\nНайти два числа с суммой target\n\nКод:\ndef two_sum(): pass'
-    stub_describe 3 '-'
-    start_candidate
-
-    screen_change 00-00-05 'задача'
-    wait_file_text "$meeting/candidate.md" '## [00:00:05] задача на экране' || return 1
-    screen_change 00-00-20 'задача и код'
-    wait_file_text "$meeting/screen.md" '## [00:00:20] экран' || return 1
-    grep -qxF 'Повод: на экране новая задача.' "$work/claude.prompt" || { cat "$work/claude.prompt"; return 1; }
-    grep -qxF 'Найти два числа с суммой target' "$work/claude.prompt" || { cat "$work/claude.prompt"; return 1; }
-    screen_change 00-00-35 'звонок'
-    wait_file_text "$meeting/screen.md" '## [00:00:35] экран' || return 1
-    sleep 0.5
-    say 36 Собеседники 'Как бы вы решили эту задачу?'
-    wait_file_text "$meeting/candidate.md" '## [00:00:36]' || return 1
-    end_of_recording 36
-
-    expect_exit "$candidate_pid" 0 || return 1
-    # Та же задача с кодом и экран без задачи подсказки не дают; второй ответ — на вопрос.
-    [ "$(grep -c '^## ' "$meeting/candidate.md")" -eq 2 ] || { cat "$meeting/candidate.md"; return 1; }
-    [ "$(grep -c '' "$work/claude.args")" -eq 2 ] || { cat "$work/claude.args"; return 1; }
-    grep -qF 'новая задача на экране' "$work/claude.system" || { cat "$work/claude.system"; return 1; }
-    grep -qxF '(нет задачи и кода)' "$meeting/screen.md" || { cat "$meeting/screen.md"; return 1; }
-    # Экран без задачи прошлое описание не стирает: вопрос получает задачу и код.
-    grep -qF 'Экран встречи (описание снимка на [00:00:20]):' "$work/claude.prompt" || { cat "$work/claude.prompt"; return 1; }
-    grep -qxF 'def two_sum(): pass' "$work/claude.prompt" || { cat "$work/claude.prompt"; return 1; }
-    ! grep -qF '(нет задачи и кода)' "$work/claude.prompt" || { cat "$work/claude.prompt"; return 1; }
-}
-
-candidate_WhenScreenWithoutTaskBetweenSameTasks_HintsOnce() {
-    new_meeting
-    stub_claude 0 'Ход: хеш-таблица'
-    stub_describe 1 'Задача:\nНайти два числа с суммой target'
-    stub_describe 2 'Код:\ndef two_sum(): pass'
-    stub_describe 3 'Задача:\nНайти два числа с суммой target'
-    start_candidate
-
-    screen_change 00-00-05 'задача'
-    wait_file_text "$meeting/candidate.md" '## [00:00:05] задача на экране' || return 1
-    screen_change 00-00-20 'редактор'
-    wait_file_text "$meeting/screen.md" '## [00:00:20] экран' || return 1
-    screen_change 00-00-35 'снова задача'
-    wait_file_text "$meeting/screen.md" '## [00:00:35] экран' || return 1
-    sleep 0.5
-    end_of_recording 0
-
-    expect_exit "$candidate_pid" 0 || return 1
-    # С условия ушли в редактор и вернулись — та же задача, подсказка одна.
-    [ "$(grep -c '^## ' "$meeting/candidate.md")" -eq 1 ] || { cat "$meeting/candidate.md"; return 1; }
-}
-
-candidate_WhenScreenChangesDuringDescription_DescribesOnlyLatestAfterIt() {
-    new_meeting
-    stub_claude 0 'ответ'
-    stub_describe last 'Код:\nx = 1'
-    echo 0.6 > "$work/claude.describe.pause"
-    start_candidate
-
-    screen_change 00-00-05 'первый'
-    wait_file_text "$work/claude.describe.count" 1 || return 1
-    screen_change 00-00-06 'второй'
-    screen_change 00-00-07 'третий'
-    wait_file_text "$meeting/screen.md" '## [00:00:07] экран' || return 1
-    sleep 1
-    end_of_recording 0
-
-    expect_exit "$candidate_pid" 0 || return 1
-    # Первое описание дописано, а не оборвано; промежуточная смена пропущена.
-    grep -qF '## [00:00:05] экран' "$meeting/screen.md" || { cat "$meeting/screen.md"; return 1; }
-    ! grep -qF '[00:00:06]' "$meeting/screen.md" || { cat "$meeting/screen.md"; return 1; }
-    [ "$(cat "$work/claude.describe.count")" = 2 ] || { echo "описаний: $(cat "$work/claude.describe.count")"; return 1; }
-    grep -qF '## [00:00:05] экран' "$work/claude.describe.seen.2" || { echo "второе описание началось раньше конца первого"; return 1; }
-    grep -qF "$(printf 'третий' | base64 -w0)" "$work/claude.describe.input.2" ||
-        { cat "$work/claude.describe.input.2"; return 1; }
-}
-
-candidate_WhenScreenBeforeStart_DescribesLatestOfThem() {
-    new_meeting
-    stub_claude 0 'ответ'
-    stub_describe last 'Код:\nx = 1'
-    screen_change 00-00-00 'старый'
-    screen_change 00-00-10 'последний до окна'
-    start_candidate
-
-    wait_file_text "$meeting/screen.md" '## [00:00:10] экран' || return 1
-    end_of_recording 0
-
-    expect_exit "$candidate_pid" 0 || return 1
-    [ "$(cat "$work/claude.describe.count")" = 1 ] || { echo "описаний: $(cat "$work/claude.describe.count")"; return 1; }
-}
-
-candidate_WhenTaskOnScreenBeforeAnyUtterance_HintsWithoutTranscriptErrors() {
-    new_meeting
-    stub_claude 0 'Ход: хеш-таблица'
-    stub_describe last 'Задача:\nНайти два числа с суммой target'
-    start_candidate --no-transcript
-
-    screen_change 00-00-05 'задача'
-    wait_file_text "$meeting/candidate.md" '## [00:00:05] задача на экране' || return 1
-    end_of_recording 0
-
-    expect_exit "$candidate_pid" 0 || return 1
-    ! grep -qF 'transcript.md' "$work/candidate.out" || { cat "$work/candidate.out"; return 1; }
-}
-
-candidate_WhenDescriptionModelFails_ShowsReasonAndWritesNothing() {
-    new_meeting
-    stub_claude 0 'ответ'
-    stub_describe last ''
-    start_candidate
-
-    screen_change 00-00-05 'снимок'
-    wait_file_text "$work/candidate.out" '(экран [00:00:05]: модель не ответила' || return 1
-    end_of_recording 0
-
-    expect_exit "$candidate_pid" 0 || return 1
-    [ ! -e "$meeting/screen.md" ] || { cat "$meeting/screen.md"; return 1; }
-}
-
-candidate_WhenRecordingEndsDuringDescription_WritesNoPartialDescription() {
-    new_meeting
-    stub_claude 0 'ответ'
-    stub_describe last 'Код:\nx = 1'
-    echo 3 > "$work/claude.describe.pause"
-    start_candidate
-
-    screen_change 00-00-05 'снимок'
-    wait_file_text "$work/claude.describe.count" 1 || return 1
-    end_of_recording 0
-
-    expect_exit "$candidate_pid" 0 || return 1
-    [ ! -e "$meeting/screen.md" ] || { cat "$meeting/screen.md"; return 1; }
-}
-
-candidate_WhenUtteranceHasExactlyMinimumWords_CallsModel() {
-    new_meeting
-    stub_claude 0 'ответ'
-    start_candidate
-
-    say 1 Собеседники 'А почему так?'
-    end_of_recording 1
-
-    expect_exit "$candidate_pid" 0 || return 1
-    [ -e "$work/claude.args" ] || { echo "модель не вызвана на 3 слова"; return 1; }
-}
-
-candidate_WhenMeetingNotifyOff_AnswersWithoutNotification() {
-    new_meeting
-    stub_claude 0 'Да, через outbox'
-    start_candidate
-    rm "$meeting/notify"
-
-    say 1 Собеседники 'Вы использовали outbox раньше?'
-    end_of_recording 1
-
-    expect_exit "$candidate_pid" 0 || return 1
-    grep -qF 'Да, через outbox' "$meeting/candidate.md" || { cat "$meeting/candidate.md"; return 1; }
-    sleep 0.3
-    [ ! -e "$work/notify.all" ] || { echo "уведомление: $(cat "$work/notify.all")"; return 1; }
-}
-
-candidate_WhenAnswerIsOneLine_NotifiesIt() {
-    new_meeting
-    stub_claude 0 'Да, через outbox'
-    start_candidate
-
-    say 1 Собеседники 'Вы использовали outbox раньше?'
-    end_of_recording 1
-
-    expect_exit "$candidate_pid" 0 || return 1
-    wait_file_text "$work/notify.all" 'Да, через outbox' || return 1
-}
-
-candidate_WhenModelFails_ShowsReasonInWindowAndJournal() {
-    new_meeting
-    stub_claude 0 'ответ'
-    printf '#!/usr/bin/env bash\ncat > /dev/null\necho "Invalid API key" >&2\nexit 1\n' > "$work/claude"
-    start_candidate
-
-    say 1 Собеседники 'Расскажите о своём опыте с Kafka.'
-    end_of_recording 1
-
-    expect_exit "$candidate_pid" 0 || return 1
-    grep -qF '(модель не ответила: Invalid API key' "$meeting/candidate.md" || { cat "$meeting/candidate.md"; return 1; }
-    grep -qF '(модель не ответила: Invalid API key' "$work/candidate.out" || { cat "$work/candidate.out"; return 1; }
-}
-
-# Закрытое окно рвёт терминал: script(1) даёт окну свой псевдотерминал, убитый script — закрытое окно.
-candidate_WhenWindowClosed_StopsCallingModel() {
-    new_meeting
-    stub_claude 0 'ответ'
-    : > "$meeting/transcript.md"
-    : > "$meeting/events.log"
-    MEETING_CLAUDE="$work/claude" PATH="$work/stub-ps-many:$PATH" \
-        script -qfc "bash '$bin/hint-window' '$meeting' '$work/claude'" /dev/null > /dev/null 2>&1 &
-    local window=$!
-    sleep 2
-
-    kill -9 "$window"
-    wait "$window" 2> /dev/null
-    sleep 1
-    say 1 Собеседники 'Расскажите о своём опыте с Kafka.'
-    sleep 2
-
-    [ ! -e "$work/claude.args" ] || { echo "модель вызвана после закрытия окна"; return 1; }
-}
-
-candidate_WhenNoModeJson_UsesOpus() {
-    new_meeting
-    stub_claude 0 'ответ'
-    start_candidate
-
-    say 1 Собеседники 'Расскажите о своём опыте с .NET'
-    end_of_recording 1
-
-    expect_exit "$candidate_pid" 0 || return 1
-    grep -q -- '--model opus --effort low' "$work/claude.args" || { cat "$work/claude.args"; return 1; }
-}
-
-# stub_mode_tools: claude для meeting-mode (в PATH) и powershell.exe, который пишет переменные окна в window.env.
-stub_mode_tools() {
-    mkdir -p "$work/stub-mode"
-    printf '#!/usr/bin/env bash\nexit 0\n' > "$work/stub-mode/claude"
-    cat > "$work/stub-mode/powershell.exe" << EOF
-#!/usr/bin/env bash
-printf '%s\n' "\$MEETING_WINDOW_PROGRAM" "\$MEETING_WINDOW_DISTRO" "\$MEETING_WINDOW_SCRIPT" "\$MEETING_WINDOW_DIR" \
-    "\$MEETING_WINDOW_CLAUDE" > "$work/window.env"
-printf '%s\n' "\$WSLENV" > "$work/window.wslenv"
-EOF
-    chmod +x "$work/stub-mode/claude" "$work/stub-mode/powershell.exe"
-    rm -f "$work/window.env" "$work/window.wslenv"
-}
-
-mode_WhenContextNotesAndModel_WritesThemIntoMeeting() {
-    new_meeting
-    stub_mode_tools
-    printf 'Пять лет на .NET\n' > "$work/резюме.md"
-    printf 'Компания делает платежи\n' > "$work/о компании.md"
-
-    PATH="$work/stub-mode:$PATH" WSL_DISTRO_NAME=Test bash "$bin/meeting-mode" "$meeting" candidate \
-        --context 'бэкенд, "системный" дизайн \ кэш' --notes "$work/резюме.md" --notes "$work/о компании.md" \
-        --model sonnet --screen-model opus || return 1
-
-    [ "$(bash "$bin/current-field" "$meeting/mode.json" mode)" = candidate ] || { cat "$meeting/mode.json"; return 1; }
-    [ "$(bash "$bin/current-field" "$meeting/mode.json" screenModel)" = opus ] || { cat "$meeting/mode.json"; return 1; }
-    [ "$(bash "$bin/current-field" "$meeting/mode.json" context)" = 'бэкенд, "системный" дизайн \ кэш' ] ||
-        { cat "$meeting/mode.json"; return 1; }
-    [ "$(bash "$bin/current-field" "$meeting/mode.json" model)" = sonnet ] || { cat "$meeting/mode.json"; return 1; }
-    local expected
-    expected=$(printf '# резюме.md\n\nПять лет на .NET\n\n\n# о компании.md\n\nКомпания делает платежи')
-    [ "$(cat "$meeting/notes.md")" = "$expected" ] || { cat "$meeting/notes.md"; return 1; }
-}
-
-mode_WhenNoOptions_WritesOpusAndNoNotes() {
-    new_meeting
-    stub_mode_tools
-    printf 'старые заметки\n' > "$meeting/notes.md"
-
-    PATH="$work/stub-mode:$PATH" WSL_DISTRO_NAME=Test bash "$bin/meeting-mode" "$meeting" candidate || return 1
-
-    [ "$(bash "$bin/current-field" "$meeting/mode.json" model)" = opus ] || { cat "$meeting/mode.json"; return 1; }
-    [ "$(bash "$bin/current-field" "$meeting/mode.json" screenModel)" = haiku ] || { cat "$meeting/mode.json"; return 1; }
-    [ "$(bash "$bin/current-field" "$meeting/mode.json" context)" = "" ] || { cat "$meeting/mode.json"; return 1; }
-    [ ! -e "$meeting/notes.md" ] || { echo "notes.md остался"; return 1; }
-}
-
-mode_WhenUnknownModeOrMissingNotes_RefusesWithoutWriting() {
-    new_meeting
-    stub_mode_tools
-    if PATH="$work/stub-mode:$PATH" bash "$bin/meeting-mode" "$meeting" recruiter 2> /dev/null; then
-        echo "режим recruiter принят"
-        return 1
-    fi
-    if PATH="$work/stub-mode:$PATH" bash "$bin/meeting-mode" "$meeting" candidate --notes "$work/нет.md" 2> /dev/null; then
-        echo "нет заметок — принято"
-        return 1
-    fi
-    [ ! -e "$meeting/mode.json" ] || { cat "$meeting/mode.json"; return 1; }
-    [ ! -e "$work/window.env" ] || { echo "окно открыто"; return 1; }
-}
-
-mode_WhenInWsl_OpensWindowInSameDistroWithMeetingAndClaude() {
-    new_meeting
-    stub_mode_tools
-
-    PATH="$work/stub-mode:$PATH" WSL_DISTRO_NAME='Ubuntu-24.04' WSLENV=USERPROFILE/p \
-        bash "$bin/meeting-mode" "$meeting" candidate || return 1
-
-    local expected
-    expected=$(printf '%s\n' wsl.exe 'Ubuntu-24.04' "$bin/hint-window" "$meeting" "$work/stub-mode/claude")
-    [ "$(cat "$work/window.env")" = "$expected" ] || { cat "$work/window.env"; return 1; }
-    grep -q '^USERPROFILE/p:MEETING_WINDOW_PROGRAM:' "$work/window.wslenv" || { cat "$work/window.wslenv"; return 1; }
-}
-
-modegitbash_WhenInGitBash_OpensGitBashWindowWithWindowsPaths() {
-    new_meeting
-    stub_mode_tools
-
-    PATH="$work/stub-mode:$PATH" bash "$bin/meeting-mode" "$meeting" candidate || return 1
-
-    local expected
-    expected=$(printf '%s\n' "$(cygpath -w "$(command -v bash)")" '' "$(cygpath -w "$bin/hint-window")" \
-        "$(cygpath -w "$meeting")" "$(cygpath -w "$work/stub-mode/claude")")
-    [ "$(cat "$work/window.env")" = "$expected" ] || { cat "$work/window.env"; return 1; }
-}
-
-linuxmode_WhenTerminalPresent_OpensCandidateWindowWithMeetingAndClaude() {
-    home=$(mktemp -d "$work/home.XXXX")
-    new_meeting
-    mkdir -p "$work/stub-lmode"
-    printf '#!/usr/bin/env bash\nexit 0\n' > "$work/stub-lmode/claude"
-    printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$@" > "%s/terminal.args"\n' "$work" > "$work/stub-lmode/xterm"
-    chmod +x "$work/stub-lmode/claude" "$work/stub-lmode/xterm"
-    rm -f "$work/terminal.args"
-
-    linux_skill "$work/stub-lmode" meeting-mode "$meeting" candidate || return 1
-
-    local expected
-    expected=$(printf '%s\n' -e bash -c 'bash "$1" "$2" "$3"' подсказки "$bin/hint-window" "$meeting" \
-        "$work/stub-lmode/claude")
-    [ "$(cat "$work/terminal.args")" = "$expected" ] || { cat "$work/terminal.args"; return 1; }
-}
-
-linuxmode_WhenNoTerminal_RefusesWithCommandToRun() {
-    home=$(mktemp -d "$work/home.XXXX")
-    new_meeting
-    mkdir -p "$work/stub-lmode-none"
-    printf '#!/usr/bin/env bash\nexit 0\n' > "$work/stub-lmode-none/claude"
-    chmod +x "$work/stub-lmode-none/claude"
-
-    if linux_skill "$work/stub-lmode-none" meeting-mode "$meeting" candidate 2> "$work/mode.err"; then
-        echo "отказа нет"
-        return 1
-    fi
-    grep -qF "$bin/hint-window" "$work/mode.err" || { cat "$work/mode.err"; return 1; }
-}
-
 watch_WhenAnswerEndEvent_DoesNotWakeSessionAndGivesLinesWithNextEvent() {
     new_meeting
     utterance 1
@@ -2687,235 +2131,6 @@ mark_WhenCalled_AppendsEpochLine() {
     [ "$(wc -l < "$meeting/marks.log")" -eq 2 ] || { cat "$meeting/marks.log"; return 1; }
     grep -qvE '^[0-9]+\.[0-9]+$' "$meeting/marks.log" && { cat "$meeting/marks.log"; return 1; }
     return 0
-}
-
-# start_interviewer: meeting-interviewer на встрече $meeting с двойником claude, уведомления встречи включены; ждёт
-# строку приветствия.
-start_interviewer() {
-    touch "$meeting/notify"
-    : >> "$meeting/transcript.md"
-    : >> "$meeting/events.log"
-    MEETING_CLAUDE="$work/claude" PATH="$work/stub-ps-many:$PATH" \
-        bash "$bin/meeting-interviewer" "$meeting" > "$work/interviewer.out" 2>&1 &
-    interviewer_pid=$!
-    watchers+=("$interviewer_pid")
-    wait_lines "$work/interviewer.out" 1
-}
-
-answer_end() {
-    printf '1762774262.%03d\t%s\tконец ответа\n' "$1" "$1" >> "$meeting/events.log"
-}
-
-# answer_part <файл запроса>: часть запроса модели после «Ответ кандидата:».
-answer_part() {
-    sed -n '/^Ответ кандидата:$/,$p' "$1" | tail -n +2
-}
-
-interviewer_WhenTaskOnScreen_AddsItToHintWithoutOwnHint() {
-    new_meeting
-    printf '{"mode": "interviewer", "context": "", "model": "opus"}\n' > "$meeting/mode.json"
-    stub_claude 0 'верно — три указателя'
-    stub_describe last 'Задача:\nРазвернуть связный список'
-    start_interviewer
-
-    screen_change 00-00-05 'задача'
-    wait_file_text "$meeting/screen.md" '## [00:00:05] экран' || return 1
-    sleep 0.5
-    [ ! -e "$work/claude.args" ] || { echo "подсказка на задачу: $(cat "$work/claude.args")"; return 1; }
-    say 6 Собеседники 'Я бы развернул его тремя указателями, за один проход.'
-    answer_end 6
-    end_of_recording 6
-
-    expect_exit "$interviewer_pid" 0 || return 1
-    grep -qxF 'Развернуть связный список' "$work/claude.prompt" || { cat "$work/claude.prompt"; return 1; }
-    grep -qF 'код кандидата с экрана' "$work/claude.system" || { cat "$work/claude.system"; return 1; }
-}
-
-interviewer_WhenAnswerEnds_HintsOnCandidateLinesAndJournals() {
-    new_meeting
-    printf '{"mode": "interviewer", "context": "бэкенд", "model": "sonnet"}\n' > "$meeting/mode.json"
-    stub_claude 0.05 'неполно — нет идемпотентности' '\n- Что при повторе сообщения?'
-    start_interviewer
-
-    say 1 Я 'Как вы гарантируете доставку событий?'
-    say 2 Собеседники 'Пишем событие в outbox в той же транзакции.'
-    say 3 Собеседники 'Потом отдельный процесс публикует.'
-    answer_end 3
-    end_of_recording 3
-
-    expect_exit "$interviewer_pid" 0 || return 1
-    local expected
-    expected=$(printf '## [00:00:03] конец ответа\n\nнеполно — нет идемпотентности\n- Что при повторе сообщения?')
-    [ "$(cat "$meeting/interviewer.md")" = "$expected" ] || { cat "$meeting/interviewer.md"; return 1; }
-    expected=$(printf '%s\n' 'Пишем событие в outbox в той же транзакции.' 'Потом отдельный процесс публикует.')
-    [ "$(answer_part "$work/claude.prompt")" = "$expected" ] || { cat "$work/claude.prompt"; return 1; }
-    grep -qF 'Как вы гарантируете доставку событий?' "$work/claude.prompt" || { cat "$work/claude.prompt"; return 1; }
-    grep -qF 'подсказываешь интервьюеру' "$work/claude.system" || { cat "$work/claude.system"; return 1; }
-    grep -qF 'бэкенд' "$work/claude.system" || { cat "$work/claude.system"; return 1; }
-    grep -qF -- '--model sonnet' "$work/claude.args" || { cat "$work/claude.args"; return 1; }
-    wait_file_text "$work/notify.all" 'неполно — нет идемпотентности' || return 1
-    [ "$(cat "$work/notify.all")" = 'неполно — нет идемпотентности' ] || { cat "$work/notify.all"; return 1; }
-}
-
-interviewer_WhenOthersSpeakWithoutAnswerEnd_DoesNotCallModel() {
-    new_meeting
-    stub_claude 0 'ответ'
-    start_interviewer
-
-    say 1 Собеседники 'Пишем событие в outbox в той же транзакции.'
-    say 2 Собеседники 'Потом отдельный процесс публикует.'
-    event 2
-    end_of_recording 2
-
-    expect_exit "$interviewer_pid" 0 || return 1
-    [ ! -e "$work/claude.args" ] || { echo "модель вызвана: $(cat "$work/claude.args")"; return 1; }
-}
-
-interviewer_WhenMarkWritten_HintsOnAnswerSoFar() {
-    new_meeting
-    stub_claude 0 'Верно — по делу'
-    start_interviewer
-
-    say 1 Собеседники 'Пишем событие в outbox в той же транзакции.'
-    wait_lines "$work/interviewer.out" 1
-    bash "$bin/meeting-mark" "$meeting"
-    wait_file_text "$meeting/interviewer.md" 'Верно — по делу' || return 1
-    end_of_recording 1
-
-    expect_exit "$interviewer_pid" 0 || return 1
-    grep -qF '## [00:00:01] оцени' "$meeting/interviewer.md" || { cat "$meeting/interviewer.md"; return 1; }
-}
-
-interviewer_WhenMarkDuringHint_CancelsItAndKeepsAnswerStart() {
-    new_meeting
-    stub_claude 0.4 'неполно' '\n- раз' '\n- два' '\n- три'
-    start_interviewer
-
-    say 1 Собеседники 'Пишем событие в outbox в той же транзакции.'
-    answer_end 1
-    wait_file_text "$work/interviewer.out" 'неполно' || return 1
-    say 2 Собеседники 'И ещё храним ключ идемпотентности.'
-    bash "$bin/meeting-mark" "$meeting"
-    wait_file_text "$work/interviewer.out" '(прервано)' || return 1
-    end_of_recording 2
-
-    expect_exit "$interviewer_pid" 0 || return 1
-    local expected
-    expected=$(printf '%s\n' 'Пишем событие в outbox в той же транзакции.' 'И ещё храним ключ идемпотентности.')
-    [ "$(answer_part "$work/claude.prompt")" = "$expected" ] || { cat "$work/claude.prompt"; return 1; }
-}
-
-interviewer_WhenHintCompleted_NextAnswerStartsAfterIt() {
-    new_meeting
-    stub_claude 0 '-'
-    start_interviewer
-
-    say 1 Собеседники 'Пишем событие в outbox в той же транзакции.'
-    answer_end 1
-    wait_file_text "$meeting/interviewer.md" '(нет подсказки)' || return 1
-    say 2 Собеседники 'И ещё храним ключ идемпотентности.'
-    answer_end 2
-    end_of_recording 2
-
-    expect_exit "$interviewer_pid" 0 || return 1
-    [ "$(answer_part "$work/claude.prompt")" = 'И ещё храним ключ идемпотентности.' ] || { cat "$work/claude.prompt"; return 1; }
-    [ ! -e "$work/notify.all" ] || { echo "уведомление на «-»: $(cat "$work/notify.all")"; return 1; }
-}
-
-interviewer_WhenAnswerEndBeforeItsLine_WaitsForLine() {
-    new_meeting
-    stub_claude 0 'верно'
-    start_interviewer
-
-    say 1 Собеседники 'Пишем событие в outbox в той же транзакции.'
-    answer_end 2
-    sleep 1
-    say 2 Собеседники 'Потом отдельный процесс публикует.'
-    wait_file_text "$meeting/interviewer.md" 'верно' || return 1
-    end_of_recording 2
-
-    expect_exit "$interviewer_pid" 0 || return 1
-    local expected
-    expected=$(printf '%s\n' 'Пишем событие в outbox в той же транзакции.' 'Потом отдельный процесс публикует.')
-    [ "$(answer_part "$work/claude.prompt")" = "$expected" ] || { cat "$work/claude.prompt"; return 1; }
-}
-
-interviewer_WhenMarkRightAfterHint_DoesNotCallModel() {
-    new_meeting
-    stub_claude 0 'верно'
-    start_interviewer
-
-    say 1 Собеседники 'Пишем событие в outbox в той же транзакции.'
-    answer_end 1
-    wait_file_text "$meeting/interviewer.md" 'верно' || return 1
-    bash "$bin/meeting-mark" "$meeting"
-    wait_file_text "$work/interviewer.out" 'нового ответа кандидата нет' || return 1
-    end_of_recording 1
-
-    expect_exit "$interviewer_pid" 0 || return 1
-    [ "$(wc -l < "$work/claude.args")" -eq 1 ] || { cat "$work/claude.args"; return 1; }
-}
-
-interviewer_WhenModelFailed_NextHintKeepsAnswerStart() {
-    new_meeting
-    stub_claude 0 'неполно'
-    mv "$work/claude" "$work/claude.ok"
-    printf '#!/usr/bin/env bash\nif [ -e "%s/claude.failed" ]; then exec "%s/claude.ok" "$@"; fi\n: > "%s/claude.failed"\ncat > /dev/null\necho "Invalid API key" >&2\nexit 1\n' \
-        "$work" "$work" "$work" > "$work/claude"
-    chmod +x "$work/claude"
-    rm -f "$work/claude.failed"
-    start_interviewer
-
-    say 1 Собеседники 'Пишем событие в outbox в той же транзакции.'
-    answer_end 1
-    wait_file_text "$meeting/interviewer.md" '(модель не ответила' || return 1
-    say 2 Собеседники 'И ещё храним ключ идемпотентности.'
-    bash "$bin/meeting-mark" "$meeting"
-    wait_file_text "$meeting/interviewer.md" 'неполно' || return 1
-    end_of_recording 2
-
-    expect_exit "$interviewer_pid" 0 || return 1
-    local expected
-    expected=$(printf '%s\n' 'Пишем событие в outbox в той же транзакции.' 'И ещё храним ключ идемпотентности.')
-    [ "$(answer_part "$work/claude.prompt")" = "$expected" ] || { cat "$work/claude.prompt"; return 1; }
-}
-
-interviewer_WhenFirstLineIsNotAssessment_JournalsNoHintWithoutNotification() {
-    new_meeting
-    stub_claude 0 'Ответ оборван — оценивать нечего.' '\n- Что дальше?'
-    start_interviewer
-
-    say 1 Собеседники 'Пишем событие в outbox в той же транзакции.'
-    answer_end 1
-    end_of_recording 1
-
-    expect_exit "$interviewer_pid" 0 || return 1
-    [ "$(cat "$meeting/interviewer.md")" = "$(printf '## [00:00:01] конец ответа\n\n(нет подсказки)')" ] ||
-        { cat "$meeting/interviewer.md"; return 1; }
-    sleep 0.3
-    [ ! -e "$work/notify.all" ] || { echo "уведомление: $(cat "$work/notify.all")"; return 1; }
-}
-
-hintwindow_WhenInterviewerMode_RunsInterviewerWindow() {
-    new_meeting
-    printf '{"mode": "interviewer", "context": "", "model": "opus"}\n' > "$meeting/mode.json"
-    stub_claude 0 'ответ'
-    : > "$meeting/transcript.md"
-    end_of_recording 0
-
-    PATH="$work/stub-ps-many:$PATH" bash "$bin/hint-window" "$meeting" "$work/claude" < /dev/null > "$work/window.out" 2>&1
-    grep -qF 'Подсказки интервьюеру' "$work/window.out" || { cat "$work/window.out"; return 1; }
-}
-
-mode_WhenInterviewer_WritesModeAndOpensHintWindow() {
-    new_meeting
-    stub_mode_tools
-
-    PATH="$work/stub-mode:$PATH" WSL_DISTRO_NAME='Ubuntu-24.04' bash "$bin/meeting-mode" "$meeting" interviewer \
-        --context 'бэкенд' || return 1
-
-    [ "$(bash "$bin/current-field" "$meeting/mode.json" mode)" = interviewer ] || { cat "$meeting/mode.json"; return 1; }
-    grep -qxF "$bin/hint-window" "$work/window.env" || { cat "$work/window.env"; return 1; }
 }
 
 for test in $(declare -F | awk '{ print $3 }' | grep -E '^[a-z]+_When'); do

@@ -1,5 +1,6 @@
 using MeetingAssistant.Desktop.Form;
 using MeetingAssistant.Infrastructure.Audio;
+using MeetingAssistant.SharedKernel;
 using Shouldly;
 
 namespace MeetingAssistant.Desktop.UnitTests;
@@ -16,11 +17,41 @@ public sealed class WindowFilesTests : IDisposable
     public void SettingsFile_WhenWrittenThenRead_ReturnsSameSettings()
     {
         var file = new WindowSettingsFile(Path.Combine(_directory, "nested", WindowSettingsFile.FileName));
-        var settings = new WindowSettings(new RememberedDevice("mic", "Гарнитура"), new RememberedDevice("out", "Динамики"), true, Dark: true);
+        var settings = new WindowSettings(new RememberedDevice("mic", "Гарнитура"), new RememberedDevice("out", "Динамики"), true, Dark: true)
+        {
+            HintModel = "sonnet",
+            ScreenModel = "opus",
+            ClaudePath = @"C:\Users\u\.local\bin\claude.exe",
+            ClaudeWsl = new WslClaude("Ubuntu", "/home/u/.local/bin/claude"),
+            ClaudePlace = ClaudePlace.Wsl,
+        };
 
         file.Write(settings);
 
         file.Read().ShouldBe(settings);
+        File.ReadAllText(file.Path).ShouldContain("\"claudePlace\": \"wsl\"");
+    }
+
+    [Fact]
+    public void InterviewNotes_JoinFilesUnderTheirNames()
+    {
+        string cv = Path.Combine(_directory, "cv.md");
+        string job = Path.Combine(_directory, "вакансия.txt");
+        File.WriteAllText(cv, "Опыт: 10 лет");
+        File.WriteAllText(job, "Senior .NET\n");
+
+        InterviewNotes.Read([cv, job]).Value.ShouldBe("# cv.md\n\nОпыт: 10 лет\n\n# вакансия.txt\n\nSenior .NET\n\n\n");
+    }
+
+    [Fact]
+    public void InterviewNotes_WhenFileMissing_FailsNamingIt()
+    {
+        string missing = Path.Combine(_directory, "нет.md");
+
+        Result<string> notes = InterviewNotes.Read([missing]);
+
+        notes.Error.Code.ShouldBe(InterviewNotes.NotFoundCode);
+        notes.Error.Description.ShouldContain(missing);
     }
 
     [Theory]
@@ -58,7 +89,10 @@ public sealed class WindowFilesTests : IDisposable
         string path = Path.Combine(_directory, WindowSettingsFile.FileName);
         File.WriteAllText(path, """{ "notify": true }""");
 
-        new WindowSettingsFile(path).Read().ShouldBe(new WindowSettings(null, null, true));
+        WindowSettings settings = new WindowSettingsFile(path).Read();
+
+        settings.ShouldBe(new WindowSettings(null, null, true));
+        (settings.HintModel, settings.ScreenModel, settings.ClaudePlace).ShouldBe(("opus", "haiku", ClaudePlace.Os));
     }
 
     [Theory]

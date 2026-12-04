@@ -1,10 +1,12 @@
 using System.Globalization;
+using MeetingAssistant.Application.Meetings.Interview;
 using MeetingAssistant.SharedKernel;
 
 namespace MeetingAssistant.Desktop.Form;
 
 /// <summary>
-/// Аргументы окна: заполняют форму, но запись не запускают.
+/// Аргументы окна: заполняют форму, но запись не запускают. Ключи режима и экрана передаёт только «Новая встреча»
+/// следующему окну; <c>meeting-start</c> передаёт имя, словарь, метку сессии и место <c>claude</c>.
 /// </summary>
 /// <param name="Name">Имя встречи.</param>
 /// <param name="Glossary">Файл словаря.</param>
@@ -17,45 +19,107 @@ internal sealed record WindowArguments(string? Name, string? Glossary, ScreenArg
 {
     public const string InvalidCode = "Window.InvalidArguments";
 
-    public const string Usage = "meeting-window [--name <имя>] [--glossary <файл>] [--screen [<монитор>]] [--session <метка>]";
+    public const string Usage =
+        "meeting-window [--name <имя>] [--glossary <файл>] [--session <метка>] [--mode candidate|interviewer] " +
+        "[--context <строка>] [--notes <файл>]… [--model <модель>] [--screen-model <модель>] [--screen [<монитор>]] " +
+        "[--claude <путь>] [--claude-wsl <дистрибутив>]";
+
+    /// <summary>
+    /// Режим собеседования; <see langword="null"/> - рабочая встреча.
+    /// </summary>
+    public InterviewRole? Mode { get; init; }
+
+    public string? Context { get; init; }
+
+    public IReadOnlyList<string> Notes { get; init; } = [];
+
+    public string? HintModel { get; init; }
+
+    public string? ScreenModel { get; init; }
+
+    /// <summary>
+    /// Путь к <c>claude</c>: с <see cref="ClaudeWsl"/> - внутри WSL, без него - в ОС.
+    /// </summary>
+    public string? ClaudePath { get; init; }
+
+    /// <summary>
+    /// Дистрибутив WSL, где запускать <c>claude</c>.
+    /// </summary>
+    public string? ClaudeWsl { get; init; }
 
     public static Result<WindowArguments> Parse(IReadOnlyList<string> args)
     {
-        string? name = null;
-        string? glossary = null;
-        ScreenArgument? screen = null;
-        string? session = null;
+        var arguments = new WindowArguments(null, null, null);
+        List<string> notes = [];
 
         for (int i = 0; i < args.Count; i++)
         {
+            string? value = i + 1 < args.Count ? args[i + 1] : null;
+
             switch (args[i])
             {
-                case "--name" when i + 1 < args.Count:
-                    name = args[++i];
+                case "--name" when value is not null:
+                    arguments = arguments with { Name = value };
+                    i++;
                     break;
-                case "--glossary" when i + 1 < args.Count:
-                    glossary = args[++i];
+                case "--glossary" when value is not null:
+                    arguments = arguments with { Glossary = value };
+                    i++;
                     break;
                 case "--screen":
                     int? monitor = null;
 
-                    if (i + 1 < args.Count && int.TryParse(args[i + 1], NumberStyles.None, CultureInfo.InvariantCulture, out int number))
+                    if (value is not null && int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out int number))
                     {
                         monitor = number;
                         i++;
                     }
 
-                    screen = new ScreenArgument(monitor);
+                    arguments = arguments with { Screen = new ScreenArgument(monitor) };
                     break;
-                case "--session" when i + 1 < args.Count:
-                    session = args[++i];
+                case "--session" when value is not null:
+                    arguments = arguments with { Session = value };
+                    i++;
+                    break;
+                case "--mode" when value is not null:
+                    if (ParseMode(value) is not { } mode)
+                    {
+                        return Result.Failure<WindowArguments>(new Error(InvalidCode, $"Режим «{value}» не знаю: есть candidate и interviewer. {Usage}"));
+                    }
+
+                    arguments = arguments with { Mode = mode };
+                    i++;
+                    break;
+                case "--context" when value is not null:
+                    arguments = arguments with { Context = value };
+                    i++;
+                    break;
+                case "--notes" when value is not null:
+                    notes.Add(value);
+                    i++;
+                    break;
+                case "--model" when value is not null:
+                    arguments = arguments with { HintModel = value };
+                    i++;
+                    break;
+                case "--screen-model" when value is not null:
+                    arguments = arguments with { ScreenModel = value };
+                    i++;
+                    break;
+                case "--claude" when value is not null:
+                    arguments = arguments with { ClaudePath = value };
+                    i++;
+                    break;
+                case "--claude-wsl" when value is not null:
+                    arguments = arguments with { ClaudeWsl = value };
+                    i++;
                     break;
                 default:
                     return Result.Failure<WindowArguments>(new Error(InvalidCode, $"Аргумент «{args[i]}» не знаю. {Usage}"));
             }
         }
 
-        return Result.Success(new WindowArguments(name, glossary, screen, session));
+        return Result.Success(arguments with { Notes = notes });
     }
 
     /// <summary>
@@ -64,16 +128,8 @@ internal sealed record WindowArguments(string? Name, string? Glossary, ScreenArg
     public IReadOnlyList<string> Format()
     {
         List<string> args = [];
-
-        if (Name is not null)
-        {
-            args.AddRange(["--name", Name]);
-        }
-
-        if (Glossary is not null)
-        {
-            args.AddRange(["--glossary", Glossary]);
-        }
+        Add(args, "--name", Name);
+        Add(args, "--glossary", Glossary);
 
         if (Screen is not null)
         {
@@ -85,12 +141,53 @@ internal sealed record WindowArguments(string? Name, string? Glossary, ScreenArg
             }
         }
 
-        if (Session is not null)
+        Add(args, "--session", Session);
+        Add(args, "--mode", Mode is { } mode ? FormatMode(mode) : null);
+        Add(args, "--context", Context);
+
+        foreach (string note in Notes)
         {
-            args.AddRange(["--session", Session]);
+            Add(args, "--notes", note);
         }
 
+        Add(args, "--model", HintModel);
+        Add(args, "--screen-model", ScreenModel);
+        Add(args, "--claude", ClaudePath);
+        Add(args, "--claude-wsl", ClaudeWsl);
         return args;
+    }
+
+    public bool Equals(WindowArguments? other) =>
+        other is not null
+        && Name == other.Name
+        && Glossary == other.Glossary
+        && Screen == other.Screen
+        && Session == other.Session
+        && Mode == other.Mode
+        && Context == other.Context
+        && Notes.SequenceEqual(other.Notes)
+        && HintModel == other.HintModel
+        && ScreenModel == other.ScreenModel
+        && ClaudePath == other.ClaudePath
+        && ClaudeWsl == other.ClaudeWsl;
+
+    public override int GetHashCode() => HashCode.Combine(Name, Glossary, Screen, Session, Mode, Context, Notes.Count);
+
+    public static string FormatMode(InterviewRole mode) => mode == InterviewRole.Interviewer ? "interviewer" : "candidate";
+
+    private static InterviewRole? ParseMode(string value) => value switch
+    {
+        "candidate" => InterviewRole.Candidate,
+        "interviewer" => InterviewRole.Interviewer,
+        _ => null,
+    };
+
+    private static void Add(List<string> args, string key, string? value)
+    {
+        if (value is not null)
+        {
+            args.AddRange([key, value]);
+        }
     }
 }
 

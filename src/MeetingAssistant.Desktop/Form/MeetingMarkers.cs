@@ -1,3 +1,6 @@
+using MeetingAssistant.Application.Meetings.Interview;
+using MeetingAssistant.Infrastructure.Hints;
+
 namespace MeetingAssistant.Desktop.Form;
 
 /// <summary>
@@ -6,14 +9,20 @@ namespace MeetingAssistant.Desktop.Form;
 internal static class MeetingMarkers
 {
     /// <summary>
-    /// Отметка встречи: всплывающие уведомления подсказок включены (её проверяет <c>meeting-notify</c>).
+    /// Отметка встречи: всплывающие уведомления подсказок включены (её проверяют <c>meeting-notify</c> сессии и
+    /// <see cref="HintNotifier"/> панели).
     /// </summary>
-    public const string Notify = "notify";
+    public const string Notify = HintNotifier.MarkerName;
 
     /// <summary>
     /// Отметка встречи: метка сессии, открывшей окно (по ней <c>meeting-next</c> узнаёт встречу «Новой встречи»).
     /// </summary>
     public const string Session = "session";
+
+    /// <summary>
+    /// Отметка встречи: режим собеседования (<see cref="MarkMode"/>).
+    /// </summary>
+    public const string Mode = "mode.json";
 
     /// <summary>
     /// Отметка корня встреч: окно закрыли, и следующего окна оно не открыло. Внутри - метка сессии окна: по ней
@@ -26,6 +35,18 @@ internal static class MeetingMarkers
         if (enabled)
         {
             File.WriteAllBytes(Path.Combine(meetingDirectory, Notify), []);
+        }
+    }
+
+    /// <summary>
+    /// Отметка встречи: режим собеседования. Сессия читает из неё только поле <c>mode</c> («Подключение»,
+    /// «Протокол» скилла); рабочая встреча - без файла.
+    /// </summary>
+    public static void MarkMode(string meetingDirectory, InterviewRole? mode)
+    {
+        if (mode is { } role)
+        {
+            File.WriteAllText(Path.Combine(meetingDirectory, Mode), $"{{\"mode\": \"{WindowArguments.FormatMode(role)}\"}}\n");
         }
     }
 

@@ -2,6 +2,7 @@ using System.Diagnostics;
 using MeetingAssistant.Application;
 using MeetingAssistant.Application.Abstractions.Messaging;
 using MeetingAssistant.Application.Meetings;
+using MeetingAssistant.Application.Meetings.Interview;
 using MeetingAssistant.Application.Meetings.Recording;
 using MeetingAssistant.Application.Meetings.Screen;
 using MeetingAssistant.Application.Meetings.Start;
@@ -9,6 +10,7 @@ using MeetingAssistant.Desktop.Form;
 using MeetingAssistant.Domain.Meetings;
 using MeetingAssistant.Infrastructure;
 using MeetingAssistant.Infrastructure.Audio;
+using MeetingAssistant.Infrastructure.Hints;
 using MeetingAssistant.Infrastructure.Screen;
 using MeetingAssistant.Infrastructure.Statistics;
 using MeetingAssistant.Infrastructure.Storage;
@@ -28,6 +30,8 @@ internal sealed class RecordingSession : IDisposable
     public const string GlossaryNotFoundCode = "Glossary.NotFound";
 
     private readonly IHost _host;
+    private readonly CancellationTokenSource _marks = new();
+    private InterviewHints? _hints;
 
     private RecordingSession(IHost host) => _host = host;
 
@@ -38,6 +42,11 @@ internal sealed class RecordingSession : IDisposable
     public bool DevicesHeld { get; private set; }
 
     public RecordingProgress Progress => _host.Services.GetRequiredService<RecordingProgress>();
+
+    /// <summary>
+    /// Запись идёт в режиме собеседования: у окна есть подсказки, которые надо оборвать при закрытии.
+    /// </summary>
+    public bool HasHints => _hints is not null;
 
     public string MeetingsRoot => _host.Services.GetRequiredService<IOptions<StorageOptions>>().Value.MeetingsRoot;
 
@@ -54,6 +63,11 @@ internal sealed class RecordingSession : IDisposable
         RecordingStatistics.Register(builder.Services);
         builder.Services.AddSingleton<RecordingProgress>();
         builder.Services.AddTransient<IDomainEventSubscriber<UtteranceRecorded>, ShowUtterance>();
+        builder.Services.AddSingleton<CurrentHints>();
+        builder.Services.AddTransient<IDomainEventSubscriber<UtteranceRecorded>, HintUtterance>();
+        builder.Services.AddTransient<IDomainEventSubscriber<AnswerEnded>, HintAnswerEnd>();
+        builder.Services.AddTransient<IDomainEventSubscriber<MeetingStopped>, HintStop>();
+        builder.Services.Decorate<IScreenWriter, HintScreenWriter>();
 
         IHost host = builder.Build();
 
@@ -86,8 +100,25 @@ internal sealed class RecordingSession : IDisposable
     /// Открывает экран и устройства и начинает встречу. Отказ до начала встречи — форма остаётся для повтора, кроме
     /// отказа после открытия устройств (<see cref="DevicesHeld"/>).
     /// </summary>
-    public async Task<Result<StartedRecording>> Start(RecordingForm form, CancellationToken cancellationToken)
+    /// <param name="form">Форма старта.</param>
+    /// <param name="hintPanel">Панель подсказок собеседования; <see langword="null"/> - рабочая встреча.</param>
+    /// <param name="cancellationToken">Отмена старта.</param>
+    public async Task<Result<StartedRecording>> Start(RecordingForm form, IHintPanel? hintPanel, CancellationToken cancellationToken)
     {
+        string notes = string.Empty;
+
+        if (form.InterviewEnabled)
+        {
+            Result<string> read = InterviewNotes.Read(form.Notes);
+
+            if (read.IsFailure)
+            {
+                return Result.Failure<StartedRecording>(read.Error);
+            }
+
+            notes = read.Value;
+        }
+
         string[] glossary = [];
 
         if (!string.IsNullOrWhiteSpace(form.Glossary))
@@ -103,9 +134,9 @@ internal sealed class RecordingSession : IDisposable
         var pause = new RecordingPause();
         IScreenSource? screen = null;
 
-        if (form.Screen is not null)
+        if (form.RecordedScreen is { } recordedScreen)
         {
-            Result<IScreenSource> monitor = _host.Services.GetRequiredService<IScreenCapture>().Open(form.Screen.Monitor);
+            Result<IScreenSource> monitor = _host.Services.GetRequiredService<IScreenCapture>().Open(recordedScreen.Monitor);
 
             if (monitor.IsFailure)
             {
@@ -145,6 +176,23 @@ internal sealed class RecordingSession : IDisposable
             warning = $"Уведомления не включились: {exception.Message}";
         }
 
+        InterviewSettings? interview = hintPanel is null ? null : form.Interview(notes);
+
+        // Режим - до отметки session: по ней meeting-start и meeting-next отдают встречу сессии, а та сразу читает режим.
+        if (interview is not null)
+        {
+            try
+            {
+                MeetingMarkers.MarkMode(meetingDirectory, interview.Role);
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                // Подсказки в окне идут и без отметки; сессия только не узнает режим встречи.
+                string problem = $"Сессия не узнает режим собеседования: {exception.Message}";
+                warning = warning is null ? problem : $"{warning}\n{problem}";
+            }
+        }
+
         try
         {
             MeetingMarkers.MarkSession(meetingDirectory, form.Session);
@@ -154,6 +202,11 @@ internal sealed class RecordingSession : IDisposable
             // Без отметки встреча записывается, только сессия не подключится к следующей встрече окна сама.
             string problem = $"Сессия не подключится к следующей встрече сама: {exception.Message}";
             warning = warning is null ? problem : $"{warning}\n{problem}";
+        }
+
+        if (interview is not null && hintPanel is not null)
+        {
+            StartHints(interview, form.Claude, hintPanel, meetingDirectory);
         }
 
         form.MarkStarted();
@@ -176,7 +229,42 @@ internal sealed class RecordingSession : IDisposable
         return (recorded, _host.Services.GetRequiredService<RecordingStatistics>().Summary(utterances, elapsed.Elapsed));
     }
 
-    public void Dispose() => _host.Dispose();
+    /// <summary>
+    /// Окно закрывается: недописанная подсказка и описание экрана обрываются и пишутся в журнал.
+    /// </summary>
+    public Task InterruptHints()
+    {
+        _marks.Cancel();
+        return _hints?.Interrupt() ?? Task.CompletedTask;
+    }
+
+    public void Dispose()
+    {
+        _marks.Cancel();
+        _marks.Dispose();
+        _hints?.Dispose();
+        _host.Dispose();
+    }
+
+    /// <summary>
+    /// Подсказки собеседования по поводам записи и «оцени» из чата у интервьюера.
+    /// </summary>
+    private void StartHints(InterviewSettings interview, ClaudeLocation claude, IHintPanel panel, string meetingDirectory)
+    {
+        _hints = new InterviewHints(
+            interview,
+            new ClaudeHintModel(claude),
+            panel,
+            new InterviewJournalFile(meetingDirectory, interview.Role),
+            new HintNotifier(meetingDirectory));
+        _host.Services.GetRequiredService<CurrentHints>().Use(_hints, meetingDirectory);
+
+        if (interview.Role == InterviewRole.Interviewer)
+        {
+            InterviewHints hints = _hints;
+            _ = Task.Run(() => MarksLog.Watch(meetingDirectory, hints.OnMark, MarksLog.Interval, _marks.Token));
+        }
+    }
 }
 
 /// <summary>

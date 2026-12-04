@@ -27,12 +27,17 @@ internal sealed class RecordingView : UserControl
     private readonly StackPanel _lines = new() { Spacing = 6 };
     private readonly ScrollViewer _transcript = new();
     private int _shownUtterances = -1;
-    private bool _followEnd = true;
     private readonly StackPanel _bottom = new() { Spacing = 12, Margin = new Thickness(0, 12, 0, 0) };
     private readonly TextBlock _note = Ui.Caption(string.Empty);
     private readonly TextBlock _problem = Ui.Caption(string.Empty, Ui.Red);
 
-    public RecordingView(string directory, string microphone, string systemSound, string? warning, Control themeButton)
+    /// <param name="directory">Каталог встречи.</param>
+    /// <param name="microphone">Устройство «Я».</param>
+    /// <param name="systemSound">Устройство «Собеседников».</param>
+    /// <param name="warning">Что не удалось при старте, хотя запись идёт.</param>
+    /// <param name="themeButton">Переключатель темы в шапке.</param>
+    /// <param name="hints">Панель подсказок собеседования; <see langword="null"/> - рабочая встреча, панели нет.</param>
+    public RecordingView(string directory, string microphone, string systemSound, string? warning, Control themeButton, HintPanelView? hints = null)
     {
         _state.Text = RecordingState;
         Pause = Ui.SecondaryButton(PauseText);
@@ -74,7 +79,7 @@ internal sealed class RecordingView : UserControl
         });
         transcript.Margin = new Thickness(0, 12, 0, 0);
         _transcript.Content = _lines;
-        _transcript.ScrollChanged += OnTranscriptScrolled;
+        EndFollower.Attach(_transcript);
 
         var top = new StackPanel { Spacing = 12, Children = { Ui.Header("Запись встречи", Ui.Pill(_state, _dot), themeButton), levels } };
         DockPanel.SetDock(top, Dock.Top);
@@ -93,7 +98,7 @@ internal sealed class RecordingView : UserControl
         {
             Margin = new Thickness(16),
             LastChildFill = true,
-            Children = { top, _bottom, transcript },
+            Children = { top, _bottom, hints is null ? transcript : Split(transcript, hints) },
         };
     }
 
@@ -172,24 +177,6 @@ internal sealed class RecordingView : UserControl
     }
 
     /// <summary>
-    /// Длинные фразы не помещаются все сразу, а человек смотрит на последние: пока прокрутка у конца, конец остаётся
-    /// виден — и с новой фразой, и когда область транскрипта ужимается (итог после остановки, окно ниже). Прокрутку,
-    /// отведённую человеком вверх, это не сбрасывает.
-    /// </summary>
-    private void OnTranscriptScrolled(object? sender, ScrollChangedEventArgs e)
-    {
-        bool resized = e.ExtentDelta.Y != 0 || e.ViewportDelta.Y != 0;
-
-        if (resized && _followEnd)
-        {
-            Avalonia.Threading.Dispatcher.UIThread.Post(_transcript.ScrollToEnd, Avalonia.Threading.DispatcherPriority.Loaded);
-            return;
-        }
-
-        _followEnd = _transcript.Offset.Y >= _transcript.Extent.Height - _transcript.Viewport.Height - 1;
-    }
-
-    /// <summary>
     /// Каталог встречи — в проводнике ОС; не открылся — молча: путь виден в итоге <c>meeting-start</c> и сессии.
     /// </summary>
     private static void OpenFolder(string directory)
@@ -202,6 +189,19 @@ internal sealed class RecordingView : UserControl
         {
             // Нечем открыть каталог (нет проводника или xdg-open) — запись от этого не зависит.
         }
+    }
+
+    /// <summary>
+    /// Собеседование: место между уровнями и кнопками делят транскрипт сверху и подсказки снизу.
+    /// </summary>
+    private static Grid Split(Control transcript, HintPanelView hints)
+    {
+        var split = new Grid { RowDefinitions = new RowDefinitions("*,*") };
+        hints.Margin = new Thickness(0, 12, 0, 0);
+        Grid.SetRow(hints, 1);
+        split.Children.Add(transcript);
+        split.Children.Add(hints);
+        return split;
     }
 
     private static StackPanel Level(string title, string device, Geometry icon, ProgressBar meter) => new()
