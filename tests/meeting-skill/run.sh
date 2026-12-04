@@ -486,11 +486,12 @@ dir_WhenNoCurrent_Fails() {
 # start.foreign - кладёт его в current.json раньше, как встреча окна другой сессии; если подготовлен start.closed -
 # через секунду кладёт window-closed с меткой, как окно, закрытое без старта.
 stub_start() {
-    rm -rf "$work/stub-start" "$work/start.args" "$work/start.next" "$work/start.closed" "$work/start.nomark" \
-        "$work/start.foreign" "$work/start-root/window-closed"
+    rm -rf "$work/stub-start" "$work/start.args" "$work/start.launched" "$work/start.next" "$work/start.closed" \
+        "$work/start.nomark" "$work/start.foreign" "$work/start-root/window-closed"
     mkdir -p "$work/stub-start" "$work/start-root"
     cat > "$work/stub-start/powershell.exe" <<EOF
 #!/usr/bin/env bash
+date +%s%N > "$work/start.launched"
 printf '%s\n%s\n%s\n%s\n%s\n' "\$MEETING_START_NAME" "\$MEETING_START_GLOSSARY" "\$MEETING_START_ROOT" "\$MEETING_START_SCREEN" \
     "\$MEETING_START_SESSION" > "$work/start.args"
 delay=1
@@ -519,13 +520,15 @@ start_WhenNewMeetingAppears_PrintsItsDirectoryAndPassesName() {
     stub_start
     current_json "$work/start.next" new "$meeting"
 
-    local got started=$SECONDS
+    local got taken
     got=$(PATH="$work/stub-start:$PATH" MEETINGS_ROOT="$work/start-root" MEETING_START_TIMEOUT=5 \
         timeout 15 bash "$bin/meeting-start" 'Встреча с партнёром') || return 1
+    taken=$((($(date +%s%N) - $(cat "$work/start.launched")) / 1000000))
 
     [ "$got" = "$meeting" ] || { echo "получено: $got"; return 1; }
-    # Встреча со своей отметкой берётся сразу, без паузы встречи без отметки.
-    [ $((SECONDS - started)) -lt 3 ] || { echo "ждал паузу: $((SECONDS - started)) с"; return 1; }
+    # Встреча со своей отметкой берётся сразу, без паузы встречи без отметки: заглушка кладёт её через секунду после
+    # открытия окна, пауза дала бы ещё 2-3 с. Отсчёт - от открытия окна, без запуска скрипта до него.
+    [ "$taken" -lt 2500 ] || { echo "ждал паузу: $taken мс от открытия окна"; return 1; }
     [ "$(head -1 "$work/start.args")" = 'Встреча с партнёром' ] || { cat "$work/start.args"; return 1; }
 
     # Окну передан тот корень, где ждали встречу, — в виде, понятном Windows.

@@ -74,6 +74,12 @@
 (`next_WhenOwnMeetingAndOwnClosedMarkBothThere_*`), без проверки другого каталога (5, среди них
 `next_WhenNothingNewUntilTimeout_*`), закрытие без проверки метки (`next_WhenOtherWindowClosed_*`). Строка
 аргументов PowerShell (`--session $env:MEETING_START_SESSION`) заглушкой не видна - её проверяет живой проход.
+После саморевью (`meeting-start` берёт только встречу своего окна) убиты ещё: чужая метка принимается
+(`start_WhenOtherWindowMeetingStartsFirst_*`), без отметки не берётся (`start_WhenMeetingHasNoSessionMark_*`),
+пауза 0 и метка не читается (`start_WhenOtherWindowMeetingStartsFirst_*`, отметка чужой встречи позже
+`current.json`), своя встреча ждёт паузу (`start_WhenNewMeetingAppears_*`, отсчёт от открытия окна); в
+`meeting-next` - каталог без нормализации (`next_WhenFinishedGivenWithTrailingSlash_*`). Итог после саморевью: тесты
+скилла WSL - 170, Git Bash - 128, 0 упало.
 
 ## 3. Правила и доки
 
@@ -135,5 +141,7 @@
 - Сжатие контекста стёрло «окно открыла я» - автоподключения нет, `/meeting` руками работает; проверяется только
   вживую.
 - Запись упала на сбое без `конец записи` - `meeting-next` не запускается (граница спеки).
+- Правило `meeting-start` «только встреча своего окна» добавлено саморевью после живой проверки: вживую не
+  проходилось, своя встреча вживую берётся по отметке окна - её пишет та же сборка; закрыто тестами `start_`.
 - Чужая встреча перезаписала `current.json` между двумя опросами `meeting-start` сразу после своей - своя не
   увидена, `meeting-start` ждёт до срока 300 с и выходит отказом при идущей записи; подключение - `/meeting`.
