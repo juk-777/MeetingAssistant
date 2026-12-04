@@ -4,8 +4,13 @@
 #
 # Устройства и уведомления человек выбирает в окне и жмёт «Начать запись», поэтому новую встречу ждём дольше, чем
 # грузится модель: до MEETING_START_TIMEOUT секунд (умолчание 300). Новая встреча узнаётся по current.json с другим
-# id: прошлая за новую не сойдёт. Окно, закрытое без старта, кладёт в корень встреч window-closed — тогда выход сразу,
-# кодом 5; прошлую такую отметку скрипт снимает до открытия окна.
+# id: прошлая за новую не сойдёт.
+#
+# Окну уходит метка этого запуска (--session): «Новая встреча» передаёт её следующему окну, встреча окна несёт её
+# в отметке session, и по ней meeting-next находит следующую встречу (docs/specs/2026-12-04-follow-next-meeting.md).
+# Окно, закрытое без старта, кладёт в корень встреч window-closed со своей меткой — тогда выход сразу, кодом 5.
+# Отметка с другой меткой или пустая — чужого или прошлого окна: она не мешает и не удаляется, её может ждать
+# meeting-next другой сессии.
 #
 # Код 3 — приложение записи не установлено (нет корня встреч, meeting-window или каталога моделей): скилл предлагает
 # meeting-install.
@@ -40,7 +45,7 @@ wait_new_meeting() {
             bash "$here/meeting-dir"
             exit 0
         fi
-        if [ -e "$closed" ]; then
+        if [ -f "$closed" ] && [ "$(cat "$closed")" = "$session" ]; then
             echo "Окно записи закрыто, встреча не начата." >&2
             exit 5
         fi
@@ -86,6 +91,8 @@ fi
 root=$(bash "$here/meeting-dir" --root)
 previous=$(bash "$here/current-field" "$root/current.json" id 2>/dev/null || true)
 closed="$root/window-closed"
+# 16 шестнадцатеричных знаков: в командной строке Windows и в файле отметки — как есть, без кавычек.
+session=$(od -An -N8 -tx1 /dev/urandom | tr -d ' \n')
 
 glossary=""
 if [ $# -eq 2 ]; then
@@ -106,11 +113,10 @@ if [ -z "$windows" ]; then
         echo "Приложение записи не установлено: нет Speech__ModelsDirectory. Поставить — meeting-install." >&2
         exit 3
     }
-    args=(--name "$1")
+    args=(--name "$1" --session "$session")
     # Окно открывается в своём каталоге: словарь — абсолютным путём.
     [ -z "$glossary" ] || args+=(--glossary "$(cd "$(dirname "$glossary")" && pwd)/$(basename "$glossary")")
     [ -z "$screen" ] || args+=(--screen ${monitor:+"$monitor"})
-    rm -f "$closed"
     window_err=$(mktemp)
     trap 'rm -f "$window_err"' EXIT
     # Своя сессия процессов: окно живёт дольше этого скрипта и вызова Bash сессии.
@@ -125,24 +131,23 @@ window_root=$(bash "$here/windows-path" "$root")
 
 # Имя, словарь и корень — переменными окружения, а не в командной строке PowerShell: кавычки и кириллица не ломают
 # команду.
-export MEETING_START_NAME=$1 MEETING_START_GLOSSARY=$glossary MEETING_START_ROOT=$window_root
+export MEETING_START_NAME=$1 MEETING_START_GLOSSARY=$glossary MEETING_START_ROOT=$window_root MEETING_START_SESSION=$session
 # Экран — пусто (не снимать), «on» (основной монитор) или номер монитора.
 MEETING_START_SCREEN=""
 [ -z "$screen" ] || MEETING_START_SCREEN=${monitor:-on}
 export MEETING_START_SCREEN
-export WSLENV="${WSLENV:+$WSLENV:}MEETING_START_NAME:MEETING_START_GLOSSARY:MEETING_START_ROOT:MEETING_START_SCREEN"
+export WSLENV="${WSLENV:+$WSLENV:}MEETING_START_NAME:MEETING_START_GLOSSARY:MEETING_START_ROOT:MEETING_START_SCREEN:MEETING_START_SESSION"
 # Git Bash переделывает похожие на путь значения переменных (/x → C:/Program Files/Git/x), когда запускает программу
 # Windows: имя «/ретро» дошло бы чужим. Переменные MEETING_* — как есть.
 export MSYS2_ENV_CONV_EXCL="${MSYS2_ENV_CONV_EXCL:+$MSYS2_ENV_CONV_EXCL;}MEETING_"
 
-rm -f "$closed"
 powershell.exe -NoProfile -NonInteractive -Command '
 $ErrorActionPreference = "Stop"
 $env:Storage__MeetingsRoot = $env:MEETING_START_ROOT
 $env:Speech__ModelsDirectory = [Environment]::GetEnvironmentVariable("Speech__ModelsDirectory", "User")
 $window = Join-Path $env:LOCALAPPDATA "MeetingAssistant\app\meeting-window.exe"
 if (-not (Test-Path $window)) { [Console]::Error.WriteLine("Приложение записи не установлено: нет $window. Поставить — meeting-install."); exit 3 }
-$arguments = "--name `"$env:MEETING_START_NAME`""
+$arguments = "--name `"$env:MEETING_START_NAME`" --session $env:MEETING_START_SESSION"
 if ($env:MEETING_START_GLOSSARY) { $arguments += " --glossary `"$env:MEETING_START_GLOSSARY`"" }
 if ($env:MEETING_START_SCREEN -eq "on") { $arguments += " --screen" }
 elseif ($env:MEETING_START_SCREEN) { $arguments += " --screen $([int]$env:MEETING_START_SCREEN)" }

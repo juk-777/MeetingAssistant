@@ -1,0 +1,52 @@
+#!/usr/bin/env bash
+# Следующая встреча окна записи после конца встречи (docs/specs/2026-12-04-follow-next-meeting.md): сессия зовёт его
+# фоном на «конец записи» встречи, которую открыла сама, и подключается к напечатанному каталогу.
+#
+# Окна одного /meeting start связаны меткой: meeting-start передаёт её окну, «Новая встреча» — следующему окну,
+# встреча окна несёт её в отметке session. Скрипт ждёт в current.json встречу с другим каталогом и той же меткой —
+# идёт она или уже закончилась: законченную meeting-watch отдаст сразу концом записи. Своя встреча проверяется раньше
+# отметки закрытия: её успевают начать и закрыть, пока сессия занята.
+#
+# Без вывода, код 0: у законченной встречи нет метки (начата не окном сессии); окно цепочки закрыто, не открыв
+# следующего (window-closed в корне встреч с той же меткой); прошло MEETING_NEXT_TIMEOUT секунд (умолчание 43200,
+# 12 ч) — окно убито без закрытия. Чужая встреча и чужая отметка закрытия ожидание не прерывают.
+#
+# Корень встреч читается один раз (в Windows — через powershell.exe), путь из current.json переводится, только когда
+# он сменился: опрос идёт раз в полсекунды часами.
+#
+# meeting-next <каталог законченной встречи>
+set -euo pipefail
+
+[ $# -eq 1 ] || { echo "meeting-next <каталог встречи>" >&2; exit 2; }
+[ -d "$1" ] || { echo "Нет каталога встречи: $1" >&2; exit 1; }
+
+here="$(cd "$(dirname "$0")" && pwd)"
+finished=$(cd "$1" && pwd)
+
+[ -f "$finished/session" ] || exit 0
+session=$(cat "$finished/session")
+[ -n "$session" ] || exit 0
+
+root=$(bash "$here/meeting-dir" --root)
+closed="$root/window-closed"
+deadline=$((SECONDS + ${MEETING_NEXT_TIMEOUT:-43200}))
+seen=""
+directory=""
+
+while [ $SECONDS -lt $deadline ]; do
+    raw=$(bash "$here/current-field" "$root/current.json" directory 2>/dev/null || true)
+    if [ "$raw" != "$seen" ]; then
+        seen=$raw
+        directory=""
+        [ -z "$raw" ] || directory=$(bash "$here/meeting-dir" "$raw" 2>/dev/null || true)
+    fi
+    if [ -n "$directory" ] && [ "$directory" != "$finished" ] && [ -f "$directory/session" ] &&
+        [ "$(cat "$directory/session")" = "$session" ]; then
+        printf '%s\n' "$directory"
+        exit 0
+    fi
+    if [ -f "$closed" ] && [ "$(cat "$closed")" = "$session" ]; then
+        exit 0
+    fi
+    sleep 0.5
+done

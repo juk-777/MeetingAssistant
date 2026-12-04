@@ -480,20 +480,19 @@ dir_WhenNoCurrent_Fails() {
     fi
 }
 
-# Заглушка powershell.exe для meeting-start: пишет переданные имя, словарь и корень в start.args; если подготовлен
-# start.next — через секунду кладёт его в current.json корня, как встреча, начатая кнопкой «Начать запись»; если
-# подготовлен start.closed — через секунду кладёт window-closed, как окно, закрытое без старта. Была ли отметка
-# прошлого окна в момент открытия — в start.stale.
+# Заглушка powershell.exe для meeting-start: пишет переданные имя, словарь, корень, экран и метку в start.args; если
+# подготовлен start.next — через секунду кладёт его в current.json корня, как встреча, начатая кнопкой «Начать
+# запись»; если подготовлен start.closed — через секунду кладёт window-closed с меткой, как окно, закрытое без старта.
 stub_start() {
-    rm -rf "$work/stub-start" "$work/start.args" "$work/start.next" "$work/start.closed" "$work/start.stale" \
-        "$work/start-root/window-closed"
+    rm -rf "$work/stub-start" "$work/start.args" "$work/start.next" "$work/start.closed" "$work/start-root/window-closed"
     mkdir -p "$work/stub-start" "$work/start-root"
     cat > "$work/stub-start/powershell.exe" <<EOF
 #!/usr/bin/env bash
-printf '%s\n%s\n%s\n%s\n' "\$MEETING_START_NAME" "\$MEETING_START_GLOSSARY" "\$MEETING_START_ROOT" "\$MEETING_START_SCREEN" > "$work/start.args"
-[ ! -e "$work/start-root/window-closed" ] || touch "$work/start.stale"
+printf '%s\n%s\n%s\n%s\n%s\n' "\$MEETING_START_NAME" "\$MEETING_START_GLOSSARY" "\$MEETING_START_ROOT" "\$MEETING_START_SCREEN" \
+    "\$MEETING_START_SESSION" > "$work/start.args"
 [ ! -f "$work/start.next" ] || ( sleep 1; cp "$work/start.next" "$work/start-root/current.json" ) > /dev/null 2>&1 &
-[ ! -f "$work/start.closed" ] || ( sleep 1; touch "$work/start-root/window-closed" ) > /dev/null 2>&1 &
+[ ! -f "$work/start.closed" ] ||
+    ( sleep 1; printf '%s' "\$MEETING_START_SESSION" > "$work/start-root/window-closed" ) > /dev/null 2>&1 &
 EOF
     chmod +x "$work/stub-start/powershell.exe"
     echo '{ "id": "previous", "directory": "'"$work"'" }' > "$work/start-root/current.json"
@@ -513,6 +512,24 @@ start_WhenNewMeetingAppears_PrintsItsDirectoryAndPassesName() {
 
     # Окну передан тот корень, где ждали встречу, — в виде, понятном Windows.
     [ "$(sed -n 3p "$work/start.args")" = "$(windows_path "$work/start-root")" ] || { cat "$work/start.args"; return 1; }
+    [[ $(sed -n 5p "$work/start.args") =~ ^[0-9a-f]{16}$ ]] || { echo "метка:"; cat "$work/start.args"; return 1; }
+}
+
+# Метка — своя у каждого запуска: по ней сессия отличает свои окна от окон другой сессии.
+start_WhenStartedTwice_PassesDifferentSessions() {
+    local first
+    new_meeting
+    stub_start
+    current_json "$work/start.next" first "$meeting"
+    PATH="$work/stub-start:$PATH" MEETINGS_ROOT="$work/start-root" MEETING_START_TIMEOUT=5 \
+        timeout 15 bash "$bin/meeting-start" 'x' > /dev/null || return 1
+    first=$(sed -n 5p "$work/start.args")
+
+    stub_start
+    current_json "$work/start.next" second "$meeting"
+    PATH="$work/stub-start:$PATH" MEETINGS_ROOT="$work/start-root" MEETING_START_TIMEOUT=5 \
+        timeout 15 bash "$bin/meeting-start" 'x' > /dev/null || return 1
+    [ -n "$first" ] && [ "$first" != "$(sed -n 5p "$work/start.args")" ] || { echo "метки: $first"; cat "$work/start.args"; return 1; }
 }
 
 start_WhenNoNewMeeting_FailsInsteadOfTakingPrevious() {
@@ -539,18 +556,22 @@ start_WhenWindowClosedWithoutStart_ExitsWithCode5BeforeTimeout() {
     [ $((SECONDS - started)) -lt 10 ] || { echo "ждал срок: $((SECONDS - started)) с"; return 1; }
 }
 
-# Отметка окна, закрытого прошлым запуском, не обрывает новый: её снимают до открытия окна.
-start_WhenStaleClosedMarkLeft_RemovesItAndWaitsForMeeting() {
-    new_meeting
-    stub_start
-    current_json "$work/start.next" new "$meeting"
-    touch "$work/start-root/window-closed"
+# Отметка закрытия чужого или прошлого окна (другая метка, пустая — окно без метки) не обрывает запуск и остаётся:
+# её может ждать meeting-next другой сессии.
+start_WhenOtherWindowClosedMarkLeft_WaitsForMeetingAndKeepsMark() {
+    local mark got
+    for mark in '' 'ffffffffffffffff'; do
+        new_meeting
+        stub_start
+        current_json "$work/start.next" "new${#mark}" "$meeting"
+        printf '%s' "$mark" > "$work/start-root/window-closed"
 
-    local got
-    got=$(PATH="$work/stub-start:$PATH" MEETINGS_ROOT="$work/start-root" MEETING_START_TIMEOUT=5 \
-        timeout 15 bash "$bin/meeting-start" 'x') || return 1
-    [ "$got" = "$meeting" ] || { echo "получено: $got"; return 1; }
-    [ ! -e "$work/start.stale" ] || { echo "отметка прошлого окна лежала при открытии"; return 1; }
+        got=$(PATH="$work/stub-start:$PATH" MEETINGS_ROOT="$work/start-root" MEETING_START_TIMEOUT=5 \
+            timeout 15 bash "$bin/meeting-start" 'x') || { echo "отметка «$mark»"; return 1; }
+        [ "$got" = "$meeting" ] || { echo "отметка «$mark», получено: $got"; return 1; }
+        [ -f "$work/start-root/window-closed" ] && [ "$(cat "$work/start-root/window-closed")" = "$mark" ] ||
+            { echo "отметка «$mark» снята или изменена"; return 1; }
+    done
 }
 
 start_WhenGlossaryGiven_PassesItAndRootAsWindowsPaths() {
@@ -615,6 +636,157 @@ start_WhenRootNotSet_ExitsAsNotInstalled() {
     local code=0
     PATH="$work/stub-reg:$PATH" MEETINGS_ROOT="" timeout 5 bash "$bin/meeting-start" 'x' > /dev/null 2>&1 || code=$?
     [ "$code" -eq 3 ] || { echo "код: $code"; return 1; }
+}
+
+NEXT_SESSION=0123456789abcdef
+
+# next_setup: корень встреч next-root, законченная встреча окна сессии $finished с меткой NEXT_SESSION, current.json
+# всё ещё указывает на неё — как сразу после «Остановить запись».
+next_setup() {
+    rm -rf "$work/next-root" "$work/next.out" "$work/next.out.code"
+    mkdir -p "$work/next-root"
+    finished=$(mktemp -d "$work/meeting.XXXX")
+    printf '%s' "$NEXT_SESSION" > "$finished/session"
+    current_json "$work/next-root/current.json" finished "$finished"
+}
+
+# next_meeting <метка>: каталог новой встречи в $next, с отметкой session (пустая метка — без отметки).
+next_meeting() {
+    next=$(mktemp -d "$work/meeting.XXXX")
+    [ -z "$1" ] || printf '%s' "$1" > "$next/session"
+}
+
+# Встреча начата: current.json указывает на $next.
+next_started() {
+    current_json "$work/next-root/current.json" "started-$RANDOM" "$next"
+}
+
+# run_next [срок] [PATH]: meeting-next для $finished в фоне; вывод — next.out, код выхода — next.out.code.
+run_next() {
+    ( PATH="${2:-$PATH}" MEETINGS_ROOT="$work/next-root" MEETING_NEXT_TIMEOUT=${1:-20} \
+        timeout 30 bash "$bin/meeting-next" "$finished" > "$work/next.out" 2> "$work/next.out.err"
+      echo $? > "$work/next.out.code" ) &
+    watchers+=($!)
+}
+
+# next_exit <секунд>: скрипт вышел за этот срок кодом 0.
+next_exit() {
+    local polls=$(($1 * 10))
+    while [ ! -f "$work/next.out.code" ] && [ "$polls" -gt 0 ]; do
+        sleep 0.1
+        polls=$((polls - 1))
+    done
+    [ -f "$work/next.out.code" ] || { echo "не вышел за $1 с"; return 1; }
+    [ "$(cat "$work/next.out.code")" = 0 ] || { echo "код: $(cat "$work/next.out.code")"; cat "$work/next.out.err"; return 1; }
+}
+
+next_running() {
+    [ ! -f "$work/next.out.code" ] || { echo "вышел раньше времени, вывод: $(cat "$work/next.out")"; return 1; }
+}
+
+next_WhenFinishedMeetingHasNoSession_ExitsAtOnceWithoutOutput() {
+    next_setup
+    rm "$finished/session"
+    run_next
+    next_exit 3 || return 1
+    [ ! -s "$work/next.out" ] || { echo "вывод: $(cat "$work/next.out")"; return 1; }
+}
+
+next_WhenOwnMeetingStarts_PrintsItsDirectory() {
+    next_setup
+    run_next
+    sleep 1
+    next_running || return 1
+    next_meeting "$NEXT_SESSION"
+    next_started
+    next_exit 5 || return 1
+    [ "$(cat "$work/next.out")" = "$next" ] || { echo "вывод: $(cat "$work/next.out")"; return 1; }
+}
+
+# Окно пишет отметку session после current.json: встреча без отметки ещё может оказаться своей.
+next_WhenSessionMarkWrittenAfterCurrentJson_PrintsDirectory() {
+    next_setup
+    run_next
+    next_meeting ''
+    next_started
+    sleep 1.5
+    next_running || return 1
+    printf '%s' "$NEXT_SESSION" > "$next/session"
+    next_exit 5 || return 1
+    [ "$(cat "$work/next.out")" = "$next" ] || { echo "вывод: $(cat "$work/next.out")"; return 1; }
+}
+
+next_WhenOtherMeetingsStart_KeepsWaitingForOwn() {
+    next_setup
+    run_next
+    next_meeting ffffffffffffffff
+    next_started
+    sleep 1
+    next_meeting ''
+    next_started
+    sleep 1
+    next_running || return 1
+    next_meeting "$NEXT_SESSION"
+    next_started
+    next_exit 5 || return 1
+    [ "$(cat "$work/next.out")" = "$next" ] || { echo "вывод: $(cat "$work/next.out")"; return 1; }
+}
+
+next_WhenOwnWindowClosed_ExitsWithoutOutput() {
+    next_setup
+    run_next
+    sleep 1
+    printf '%s' "$NEXT_SESSION" > "$work/next-root/window-closed"
+    next_exit 5 || return 1
+    [ ! -s "$work/next.out" ] || { echo "вывод: $(cat "$work/next.out")"; return 1; }
+}
+
+next_WhenOtherWindowClosed_KeepsWaiting() {
+    next_setup
+    run_next
+    printf '' > "$work/next-root/window-closed"
+    sleep 1
+    printf ffffffffffffffff > "$work/next-root/window-closed"
+    sleep 1
+    next_running || return 1
+    next_meeting "$NEXT_SESSION"
+    next_started
+    next_exit 5 || return 1
+    [ "$(cat "$work/next.out")" = "$next" ] || { echo "вывод: $(cat "$work/next.out")"; return 1; }
+}
+
+# Пока сессия была занята, «Новую встречу» успели начать и закрыть: встреча важнее отметки закрытия.
+next_WhenOwnMeetingAndOwnClosedMarkBothThere_PrintsMeeting() {
+    next_setup
+    next_meeting "$NEXT_SESSION"
+    next_started
+    printf '%s' "$NEXT_SESSION" > "$work/next-root/window-closed"
+    run_next
+    next_exit 5 || return 1
+    [ "$(cat "$work/next.out")" = "$next" ] || { echo "вывод: $(cat "$work/next.out")"; return 1; }
+}
+
+# current.json всё ещё на законченной встрече (своя метка): это не следующая встреча.
+next_WhenNothingNewUntilTimeout_ExitsWithoutOutput() {
+    next_setup
+    local started=$SECONDS
+    run_next 2
+    next_exit 8 || return 1
+    [ ! -s "$work/next.out" ] || { echo "вывод: $(cat "$work/next.out")"; return 1; }
+    [ $((SECONDS - started)) -ge 2 ] || { echo "вышел раньше срока"; return 1; }
+}
+
+# Процесс записи под Windows пишет в current.json путь Windows: каталог печатается в виде этой оболочки.
+next_WhenCurrentHasWindowsPath_PrintsLocalDirectory() {
+    next_setup
+    next_meeting "$NEXT_SESSION"
+    stub_paths "$work/stub-next" "$next"
+    run_next 20 "$work/stub-next:$PATH"
+    sleep 0.5
+    current_json "$work/next-root/current.json" windows 'D:\meetings\2026-12-04_10-00-00_x'
+    next_exit 5 || return 1
+    [ "$(cat "$work/next.out")" = "$next" ] || { echo "вывод: $(cat "$work/next.out")"; return 1; }
+    grep -qxF -- '-u D:\meetings\2026-12-04_10-00-00_x' "$work/paths.calls" || { cat "$work/paths.calls"; return 1; }
 }
 
 # Заглушка powershell.exe для meeting-refine: пишет каталог, переданный окну, в refine.args.
@@ -1438,7 +1610,8 @@ EOF
 
 # linux_window_stub: заглушка окна записи рядом с установленным meeting. Пишет аргументы в linux-window.args и
 # настройки в linux-meeting.env; приготовленный start.next кладёт как current.json корня, как «Начать запись»; при
-# start.closed кладёт window-closed, как окно, закрытое без старта; при window.fail отказывает, как без дисплея.
+# start.closed кладёт window-closed с меткой из --session, как окно, закрытое без старта; при window.fail отказывает,
+# как без дисплея.
 linux_window_stub() {
     local window="$home/.local/share/meeting-assistant/app/meeting-window"
     cat > "$window" <<EOF
@@ -1447,7 +1620,13 @@ printf '%s\n' "\$@" > "$work/linux-window.args"
 printf '%s\n%s\n%s\n' "\$Storage__MeetingsRoot" "\$Speech__ModelsDirectory" "\${Speech__RefineThreads:-}" > "$work/linux-meeting.env"
 [ ! -f "$work/window.fail" ] || { echo 'Нет графического дисплея' >&2; exit 2; }
 [ ! -f "$work/start.next" ] || cp "$work/start.next" "\$Storage__MeetingsRoot/current.json"
-[ ! -f "$work/start.closed" ] || touch "\$Storage__MeetingsRoot/window-closed"
+session=""
+previous=""
+for argument in "\$@"; do
+    [ "\$previous" != --session ] || session=\$argument
+    previous=\$argument
+done
+[ ! -f "$work/start.closed" ] || printf '%s' "\$session" > "\$Storage__MeetingsRoot/window-closed"
 EOF
     chmod +x "$window"
 }
@@ -1504,8 +1683,9 @@ linuxstart_WhenNewMeetingAppears_PassesNameAsIsAndPrintsIt() {
     got=$(cd "$work" && MEETING_START_TIMEOUT=5 linux_skill "$work/stub-none" meeting-start "$name" 'словарь.txt') ||
         return 1
     [ "$got" = "$meeting" ] || { echo "получено: $got"; return 1; }
-    [ "$(cat "$work/linux-window.args")" = "$(printf '%s\n' --name "$name" --glossary "$work/словарь.txt")" ] ||
+    [ "$(sed 4d "$work/linux-window.args")" = "$(printf '%s\n' --name "$name" --session --glossary "$work/словарь.txt")" ] ||
         { cat "$work/linux-window.args"; return 1; }
+    [[ $(sed -n 4p "$work/linux-window.args") =~ ^[0-9a-f]{16}$ ]] || { echo "метка:"; cat "$work/linux-window.args"; return 1; }
     [ "$(cat "$work/linux-meeting.env")" = "$(printf '%s\n' "$work/linux-root" "$home/.local/share/meeting-assistant/models" '')" ] ||
         { cat "$work/linux-meeting.env"; return 1; }
 }
@@ -1515,7 +1695,8 @@ linuxstart_WhenScreenGiven_PassesItToWindow() {
     new_meeting
     current_json "$work/start.next" new "$meeting"
     MEETING_START_TIMEOUT=5 linux_skill "$work/stub-none" meeting-start 'x' --screen > /dev/null || return 1
-    [ "$(cat "$work/linux-window.args")" = "$(printf '%s\n' --name x --screen)" ] || { cat "$work/linux-window.args"; return 1; }
+    [ "$(sed 4d "$work/linux-window.args")" = "$(printf '%s\n' --name x --session --screen)" ] ||
+        { cat "$work/linux-window.args"; return 1; }
 }
 
 linuxstart_WhenWindowClosedWithoutStart_ExitsWithCode5() {
@@ -1527,15 +1708,16 @@ linuxstart_WhenWindowClosedWithoutStart_ExitsWithCode5() {
     [ $((SECONDS - started)) -lt 10 ] || { echo "ждал срок"; return 1; }
 }
 
-linuxstart_WhenStaleClosedMarkLeft_RemovesItAndWaitsForMeeting() {
+linuxstart_WhenOtherWindowClosedMarkLeft_WaitsForMeetingAndKeepsMark() {
     linux_installed || return 1
     new_meeting
     current_json "$work/start.next" new "$meeting"
     mkdir -p "$work/linux-root"
-    touch "$work/linux-root/window-closed"
+    printf 'ffffffffffffffff' > "$work/linux-root/window-closed"
     local got
     got=$(MEETING_START_TIMEOUT=5 linux_skill "$work/stub-none" meeting-start 'x') || return 1
     [ "$got" = "$meeting" ] || { echo "получено: $got"; return 1; }
+    [ "$(cat "$work/linux-root/window-closed")" = ffffffffffffffff ] || { echo "отметка снята или изменена"; return 1; }
 }
 
 # Окно без дисплея выходит с отказом сразу: его строка доходит до сессии без ожидания срока.
