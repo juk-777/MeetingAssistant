@@ -13,8 +13,10 @@ export LC_ALL=C.UTF-8
 model=$1
 scenario=$2
 repo=$(cd "$(dirname "$0")/.." && pwd)
-scripts="$repo/plugins/meeting/skills/meeting/scripts"
 work=$(mktemp -d)
+# Окно кандидата было bash-скриптом скилла до 0.6.0, числа дока мерены им: скрипты - из тега v0.5.2.
+git -C "$repo" archive v0.5.2 plugins/meeting/skills/meeting/scripts | tar -x -C "$work"
+scripts="$work/plugins/meeting/skills/meeting/scripts"
 candidate=""
 # Выход стенда гасит и окно: каталог встречи удаляется, конца записи окно не увидит и само не выйдет.
 trap 'kill "$candidate" 2> /dev/null; rm -rf "$work"' EXIT

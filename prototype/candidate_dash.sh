@@ -4,7 +4,8 @@
 # ответ берётся из журнала окна (candidate.md). Так стенд меряет текущую редакцию запроса и вызова целиком.
 #
 # candidate_dash.sh <модель> <прогонов на случай> [каталог скриптов скилла] [append]
-# Каталог скриптов — для сравнения с другой редакцией (`git archive` прошлого коммита); по умолчанию — рабочая копия.
+# Каталог скриптов - для сравнения с другой редакцией (`git archive` прошлого коммита); по умолчанию - скрипты тега
+# v0.5.2: с 0.6.0 подсказки идут в окне записи, а bash-окна кандидата в рабочей копии нет.
 # `append` — те же скрипты, но правила окна идут поверх системного промпта Claude Code (`--append-system-prompt-file`
 # вместо `--system-prompt-file`, в копии скриптов).
 # Итог по случаю: «-» из числа прогонов без сбоев, сколько ответов не «-» по-английски, сколько сбоев (отказ модели,
@@ -19,9 +20,14 @@ export LC_ALL=C.UTF-8
 model=$1
 runs=$2
 repo=$(cd "$(dirname "$0")/.." && pwd)
-scripts=${3:-$repo/plugins/meeting/skills/meeting/scripts}
-[ -f "$scripts/meeting-candidate" ] || { echo "Нет $scripts/meeting-candidate" >&2; exit 1; }
 work=$(mktemp -d)
+if [ -n "${3:-}" ]; then
+    scripts=$3
+else
+    git -C "$repo" archive v0.5.2 plugins/meeting/skills/meeting/scripts | tar -x -C "$work"
+    scripts="$work/plugins/meeting/skills/meeting/scripts"
+fi
+[ -f "$scripts/meeting-candidate" ] || { echo "Нет $scripts/meeting-candidate" >&2; exit 1; }
 candidate=""
 # Прерванный стенд гасит и окно: оно опрашивает транскрипт до конца записи и само не выйдет.
 trap 'kill "$candidate" 2> /dev/null; rm -rf "$work"' EXIT
