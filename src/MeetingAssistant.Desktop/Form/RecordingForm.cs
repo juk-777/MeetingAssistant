@@ -1,4 +1,6 @@
+using MeetingAssistant.Application.Meetings.Interview;
 using MeetingAssistant.Infrastructure.Audio;
+using MeetingAssistant.Infrastructure.Hints;
 
 namespace MeetingAssistant.Desktop.Form;
 
@@ -20,6 +22,33 @@ internal sealed class RecordingForm
         SystemSound = SystemSounds.Selected;
         Notify = settings.Notify;
         Dark = settings.Dark;
+        Mode = arguments.Mode;
+        Context = arguments.Context ?? string.Empty;
+        Notes = [.. arguments.Notes];
+        HintModel = arguments.HintModel ?? settings.HintModel;
+        ScreenModel = arguments.ScreenModel ?? settings.ScreenModel;
+
+        // Ключи меняют только своё место: запуск из Git Bash не стирает запомненный WSL, и наоборот. WSL без пути
+        // к claude не годится: wsl.exe не читает профиль, и claude из PATH внутри не находится.
+        ClaudePath = settings.ClaudePath;
+        ClaudeWsl = settings.ClaudeWsl;
+        ClaudePlace = settings.ClaudePlace;
+
+        if (arguments.ClaudeWsl is { } distribution && arguments.ClaudePath is { } wslPath)
+        {
+            ClaudeWsl = new WslClaude(distribution, wslPath);
+            ClaudePlace = ClaudePlace.Wsl;
+        }
+        else if (arguments.ClaudeWsl is null && arguments.ClaudePath is { } path)
+        {
+            ClaudePath = path;
+            ClaudePlace = ClaudePlace.Os;
+        }
+
+        if (ClaudeWsl is null)
+        {
+            ClaudePlace = ClaudePlace.Os;
+        }
     }
 
     public string Name { get; set; }
@@ -29,7 +58,10 @@ internal sealed class RecordingForm
     /// </summary>
     public string? Glossary { get; set; }
 
-    public ScreenArgument? Screen { get; }
+    /// <summary>
+    /// Снимать экран; <see langword="null"/> - не снимать. Снимки описывает только режим собеседования.
+    /// </summary>
+    public ScreenArgument? Screen { get; set; }
 
     /// <summary>
     /// Метка сессии, открывшей окно; <see langword="null"/> - окно открыто не сессией.
@@ -49,6 +81,39 @@ internal sealed class RecordingForm
     public bool Dark { get; set; }
 
     /// <summary>
+    /// Режим собеседования; <see langword="null"/> - рабочая встреча.
+    /// </summary>
+    public InterviewRole? Mode { get; set; }
+
+    /// <summary>
+    /// Поля режима (контекст, заметки, модели, экран) действуют только на собеседовании.
+    /// </summary>
+    public bool InterviewEnabled => Mode is not null;
+
+    public string Context { get; set; }
+
+    /// <summary>
+    /// Файлы заметок в порядке выбора.
+    /// </summary>
+    public List<string> Notes { get; }
+
+    public string HintModel { get; set; }
+
+    public string ScreenModel { get; set; }
+
+    /// <summary>
+    /// Путь к <c>claude</c> самой ОС; <see langword="null"/> - из <c>PATH</c>.
+    /// </summary>
+    public string? ClaudePath { get; }
+
+    /// <summary>
+    /// <c>claude</c> в WSL; <see langword="null"/> - не известен, выбрать WSL нельзя.
+    /// </summary>
+    public WslClaude? ClaudeWsl { get; }
+
+    public ClaudePlace ClaudePlace { get; set; }
+
+    /// <summary>
     /// Модель распознавания загружена и настройки проверены.
     /// </summary>
     public bool Ready { get; set; }
@@ -62,13 +127,59 @@ internal sealed class RecordingForm
 
     public DeviceChoice Choice => new(Microphone.Id, SystemSound.Id);
 
+    /// <summary>
+    /// Экран снимается только на собеседовании: без режима его снимки никто не описывает.
+    /// </summary>
+    public ScreenArgument? RecordedScreen => InterviewEnabled ? Screen : null;
+
+    public ClaudeLocation Claude => ClaudePlace == ClaudePlace.Wsl && ClaudeWsl is { } wsl
+        ? new ClaudeLocation(wsl.Path, wsl.Distribution)
+        : new ClaudeLocation(ClaudePath, null);
+
     public WindowSettings Remembered =>
-        new(ChannelSelection.Remember(Microphone), ChannelSelection.Remember(SystemSound), Notify, Dark);
+        new(ChannelSelection.Remember(Microphone), ChannelSelection.Remember(SystemSound), Notify, Dark)
+        {
+            HintModel = ModelOr(HintModel, WindowSettings.DefaultHintModel),
+            ScreenModel = ModelOr(ScreenModel, WindowSettings.DefaultScreenModel),
+            ClaudePath = ClaudePath,
+            ClaudeWsl = ClaudeWsl,
+            ClaudePlace = ClaudePlace,
+        };
 
     public void MarkStarted() => Started = true;
 
     /// <summary>
-    /// Аргументы окна следующей встречи: та же форма и метка сессии, устройства - из запомненного.
+    /// Режим собеседования для записи; <see langword="null"/> - рабочая встреча.
     /// </summary>
-    public WindowArguments Next() => new(Name, Glossary, Screen, Session);
+    /// <param name="notes">Заметки, уже склеенные (<see cref="InterviewNotes.Read"/>).</param>
+    public InterviewSettings? Interview(string notes) => Mode is { } mode
+        ? new InterviewSettings(
+            mode,
+            Context.Trim(),
+            notes,
+            ModelOr(HintModel, WindowSettings.DefaultHintModel),
+            ModelOr(ScreenModel, WindowSettings.DefaultScreenModel),
+            Notify)
+        : null;
+
+    /// <summary>
+    /// Аргументы окна следующей встречи: та же форма, метка сессии и место <c>claude</c>, устройства - из запомненного.
+    /// </summary>
+    public WindowArguments Next()
+    {
+        ClaudeLocation claude = Claude;
+
+        return new WindowArguments(Name, Glossary, Screen, Session)
+        {
+            Mode = Mode,
+            Context = Context.Length > 0 ? Context : null,
+            Notes = [.. Notes],
+            HintModel = HintModel,
+            ScreenModel = ScreenModel,
+            ClaudePath = claude.Path,
+            ClaudeWsl = claude.WslDistribution,
+        };
+    }
+
+    private static string ModelOr(string model, string fallback) => string.IsNullOrWhiteSpace(model) ? fallback : model.Trim();
 }

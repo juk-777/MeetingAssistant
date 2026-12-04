@@ -103,9 +103,9 @@ internal sealed class RecordingSession : IDisposable
         var pause = new RecordingPause();
         IScreenSource? screen = null;
 
-        if (form.Screen is not null)
+        if (form.RecordedScreen is { } recordedScreen)
         {
-            Result<IScreenSource> monitor = _host.Services.GetRequiredService<IScreenCapture>().Open(form.Screen.Monitor);
+            Result<IScreenSource> monitor = _host.Services.GetRequiredService<IScreenCapture>().Open(recordedScreen.Monitor);
 
             if (monitor.IsFailure)
             {

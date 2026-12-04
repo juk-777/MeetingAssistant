@@ -101,7 +101,12 @@ internal sealed class RecordingWindow : Window
         RecordingSession session = _session;
         Result<AudioDeviceList> devices = await Task.Run(session.Devices);
         _form = new RecordingForm(_arguments, _settings.Read(), devices.IsSuccess ? devices.Value : new AudioDeviceList([], []));
-        _formView = new FormView(_form, devices.IsFailure ? Describe(devices.Error) : null, _argumentsError, Ui.ThemeButton(SwitchTheme));
+        _formView = new FormView(
+            _form,
+            devices.IsFailure ? Describe(devices.Error) : null,
+            _argumentsError,
+            Ui.ThemeButton(SwitchTheme),
+            Screens.ScreenCount);
         _formView.Changed += (_, _) => Refresh();
         _formView.Start.Click += async (_, _) => await Guarded(Start);
         _formView.SetStatus("Загрузка модели распознавания…", Ui.Muted);
