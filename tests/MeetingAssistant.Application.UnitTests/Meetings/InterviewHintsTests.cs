@@ -184,6 +184,14 @@ public sealed class InterviewHintsTests : IDisposable
 
         hints.OnUtterance(Others("Обычно дерево"));
         hints.OnAnswerEnded(2);
+        ModelCall second = await _model.NextCall();
+        second.Request.Prompt.ShouldEndWith("\nОтвет кандидата:\nСтруктура для поиска\nОбычно дерево\n");
+        (await _journal.Next()).Body.ShouldEndWith("(прервано)");
+
+        // Отказ модели тоже не сдвигает начало: «оцени» после него видит ответ целиком.
+        second.Fail("нет сети");
+        await _journal.Next();
+        hints.OnMark();
 
         (await _model.NextCall()).Request.Prompt.ShouldEndWith("\nОтвет кандидата:\nСтруктура для поиска\nОбычно дерево\n");
     }
