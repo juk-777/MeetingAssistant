@@ -1629,8 +1629,8 @@ linuxsetup_WhenWhisperChecksumWrong_RefusesAndDoesNotPlaceIt() {
     [ ! -e "$home/.local/share/meeting-assistant/models/$whisper" ] || { echo "Whisper поставлен"; return 1; }
 }
 
-# Скилл на Linux. PATH — каталог ссылок на программы машины без powershell.exe, эмуляторов терминала, notify-send и
-# claude (WSL видит Windows, у разработчика на Linux есть настоящий терминал и claude), впереди — заглушки теста.
+# Скилл на Linux. PATH - каталог ссылок на программы машины без powershell.exe, эмуляторов терминала, notify-send и
+# claude (WSL видит Windows, у разработчика на Linux есть настоящий терминал и claude), впереди - заглушки теста.
 linux_bin() {
     [ ! -d "$work/linux-bin" ] || return 0
     mkdir -p "$work/linux-bin"
