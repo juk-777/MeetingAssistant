@@ -114,7 +114,8 @@ while true; do
         events_seen=$((events_seen + 1))
         IFS=$'\t' read -r at number reasons < <(sed -n "${events_seen}p" "$events")
 
-        # Конец ответа читает окно подсказок интервьюеру, сессию он не будит: его строки уйдут со следующим событием.
+        # Конец ответа - повод подсказок интервьюеру в окне записи, сессию он не будит: его строки уйдут со следующим
+        # событием.
         if [ "$reasons" = "$ANSWER_END" ]; then
             save_state
             continue
