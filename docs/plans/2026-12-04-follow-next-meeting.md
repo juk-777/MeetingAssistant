@@ -7,7 +7,7 @@
 | # | Этап | Готово |
 |---|---|---|
 | 1 | Окно: ключ `--session`, метка в «Новую встречу», отметки `session` и `window-closed` с меткой; тесты | ✅ |
-| 2 | Скрипты: метка в `meeting-start`, новый `meeting-next`; тесты скилла WSL и Git Bash | ⬜ |
+| 2 | Скрипты: метка в `meeting-start`, новый `meeting-next`; тесты скилла WSL и Git Bash | ✅ |
 | 3 | Правила `SKILL.md`, доки, плагин 0.5.1 | ⬜ |
 | 4 | Закрытие: критерии, мутации, инспекция, саморевью, ретро, pull request | ⬜ |
 
@@ -65,6 +65,15 @@
 тесты чужой и пустой), не передаёт метку (падают тесты аргументов окна); `meeting-next` без проверки метки (падает
 тест чужой встречи), без проверки отметки закрытия (падает тест закрытия по сроку теста), отметка закрытия раньше
 своей встречи (падает тест «разом»), без проверки другого каталога (падает тест «своя законченная в `current.json`»).
+
+*Подтверждено:* тесты скилла WSL - 167, Git Bash - 125, 0 упало. Мутации убиты: `meeting-start` выходит по любой
+отметке (падают `start_` и `linuxstart_WhenOtherWindowClosedMarkLeft_*`), не экспортирует метку для Windows (3:
+`start_WhenNewMeetingAppears_*`, `start_WhenStartedTwice_*`, `start_WhenWindowClosedWithoutStart_*`), не передаёт
+`--session` окну Linux (3 `linuxstart_`); `meeting-next` без проверки метки встречи
+(`next_WhenOtherMeetingsStart_*`), без отметки закрытия (`next_WhenOwnWindowClosed_*`), закрытие раньше встречи
+(`next_WhenOwnMeetingAndOwnClosedMarkBothThere_*`), без проверки другого каталога (5, среди них
+`next_WhenNothingNewUntilTimeout_*`), закрытие без проверки метки (`next_WhenOtherWindowClosed_*`). Строка
+аргументов PowerShell (`--session $env:MEETING_START_SESSION`) заглушкой не видна - её проверяет живой проход.
 
 ## 3. Правила и доки
 
