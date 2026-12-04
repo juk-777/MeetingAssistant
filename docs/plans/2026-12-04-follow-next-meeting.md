@@ -6,7 +6,7 @@
 
 | # | Этап | Готово |
 |---|---|---|
-| 1 | Окно: ключ `--session`, метка в «Новую встречу», отметки `session` и `window-closed` с меткой; тесты | ⬜ |
+| 1 | Окно: ключ `--session`, метка в «Новую встречу», отметки `session` и `window-closed` с меткой; тесты | ✅ |
 | 2 | Скрипты: метка в `meeting-start`, новый `meeting-next`; тесты скилла WSL и Git Bash | ⬜ |
 | 3 | Правила `SKILL.md`, доки, плагин 0.5.1 | ⬜ |
 | 4 | Закрытие: критерии, мутации, инспекция, саморевью, ретро, pull request | ⬜ |
@@ -31,6 +31,14 @@
 **Готово, когда:** тесты .NET зелёные, `scripts/inspect.sh` чистый. Мутации: `Format` без `--session` (падает тест
 туда и обратно и тест `Next`), `MarkClosed` пишет и при передаче (падает тест передачи), пишет пустую вместо метки
 (падают тесты содержимого), `MarkSession` не пишет (падает его тест).
+
+*Подтверждено:* тесты Desktop - 51, 0 упало; `scripts/inspect.sh` - 0 предупреждений. Мутации убиты: `Format` без
+`--session` (падает `Format_WhenParsedBack_GivesSameArguments` со значением метки; `Next` метку не форматирует,
+его ловит отдельный мутант), `Parse` теряет метку (2: `Parse_WhenAllGiven_*`, `Format_WhenParsedBack_*`), `Next()`
+без метки (`Next_KeepsEditedNameGlossaryScreenAndSession`), `MarkClosed` пишет при передаче
+(`MarkClosed_WhenHandedOverToNextWindow_WritesNothing` с меткой), пустая вместо метки (2:
+`MarkClosed_WhenSessionGiven_*` до и после старта), `MarkSession` не пишет (`MarkSession_WritesLabelOnlyWhenGiven`
+с меткой).
 
 ## 2. Скрипты
 
