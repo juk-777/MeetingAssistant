@@ -530,15 +530,17 @@ start_WhenNewMeetingAppears_PrintsItsDirectoryAndPassesName() {
     [[ $(sed -n 5p "$work/start.args") =~ ^[0-9a-f]{16}$ ]] || { echo "метка:"; cat "$work/start.args"; return 1; }
 }
 
-# Встреча, начатая в окне другой сессии, пока человек выбирает устройства, - не своя: ждём встречу своего окна.
+# Встреча, начатая в окне другой сессии, пока человек выбирает устройства, - не своя: ждём встречу своего окна. Её
+# отметка, как у настоящего окна, появляется позже current.json - встреча без отметки не берётся сразу.
 start_WhenOtherWindowMeetingStartsFirst_WaitsForOwnMeeting() {
     local foreign got
     foreign=$(mktemp -d "$work/meeting.XXXX")
-    printf ffffffffffffffff > "$foreign/session"
     new_meeting
     stub_start
     current_json "$work/start.foreign" foreign "$foreign"
     current_json "$work/start.next" own "$meeting"
+    ( sleep 1.5; printf ffffffffffffffff > "$foreign/session" ) &
+    watchers+=($!)
 
     got=$(PATH="$work/stub-start:$PATH" MEETINGS_ROOT="$work/start-root" MEETING_START_TIMEOUT=10 \
         timeout 15 bash "$bin/meeting-start" 'x') || return 1
