@@ -2146,10 +2146,11 @@ EOF
 }
 
 # start_candidate: meeting-candidate на встрече $meeting с двойником claude, уведомления встречи включены; ждёт
-# строку приветствия — строки, дописанные до неё, скрипт считает прошлыми.
+# строку приветствия — строки, дописанные до неё, скрипт считает прошлыми. С --no-transcript встреча стартует без
+# транскрипта: удалять его после старта нельзя, окно может проверить файл до удаления, а прочитать после.
 start_candidate() {
     touch "$meeting/notify"
-    : >> "$meeting/transcript.md"
+    [ "${1-}" = --no-transcript ] || : >> "$meeting/transcript.md"
     : >> "$meeting/events.log"
     MEETING_CLAUDE="$work/claude" PATH="$work/stub-ps-many:$PATH" \
         bash "$bin/meeting-candidate" "$meeting" > "$work/candidate.out" 2>&1 &
@@ -2423,8 +2424,7 @@ candidate_WhenTaskOnScreenBeforeAnyUtterance_HintsWithoutTranscriptErrors() {
     new_meeting
     stub_claude 0 'Ход: хеш-таблица'
     stub_describe last 'Задача:\nНайти два числа с суммой target'
-    start_candidate
-    rm "$meeting/transcript.md"
+    start_candidate --no-transcript
 
     screen_change 00-00-05 'задача'
     wait_file_text "$meeting/candidate.md" '## [00:00:05] задача на экране' || return 1
