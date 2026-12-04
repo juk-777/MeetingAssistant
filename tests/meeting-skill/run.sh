@@ -496,7 +496,8 @@ printf '%s\n%s\n%s\n%s\n%s\n' "\$MEETING_START_NAME" "\$MEETING_START_GLOSSARY" 
 delay=1
 if [ -f "$work/start.foreign" ]; then
     ( sleep 1; cp "$work/start.foreign" "$work/start-root/current.json" ) > /dev/null 2>&1 &
-    delay=2
+    # Своя встреча - позже паузы встречи без отметки (UNMARKED_SECONDS): чужая держится в current.json, как вживую.
+    delay=5
 fi
 if [ -f "$work/start.next" ]; then
     (
@@ -518,11 +519,13 @@ start_WhenNewMeetingAppears_PrintsItsDirectoryAndPassesName() {
     stub_start
     current_json "$work/start.next" new "$meeting"
 
-    local got
+    local got started=$SECONDS
     got=$(PATH="$work/stub-start:$PATH" MEETINGS_ROOT="$work/start-root" MEETING_START_TIMEOUT=5 \
         timeout 15 bash "$bin/meeting-start" 'Встреча с партнёром') || return 1
 
     [ "$got" = "$meeting" ] || { echo "получено: $got"; return 1; }
+    # Встреча со своей отметкой берётся сразу, без паузы встречи без отметки.
+    [ $((SECONDS - started)) -lt 3 ] || { echo "ждал паузу: $((SECONDS - started)) с"; return 1; }
     [ "$(head -1 "$work/start.args")" = 'Встреча с партнёром' ] || { cat "$work/start.args"; return 1; }
 
     # Окну передан тот корень, где ждали встречу, — в виде, понятном Windows.

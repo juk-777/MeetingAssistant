@@ -40,10 +40,12 @@ fail() {
 }
 
 # Новая встреча - current.json с другим id и отметкой session этого запуска: её каталог, и скрипт кончается. Встреча
-# с чужой меткой - окна другой сессии, ждём дальше. Встреча без отметки - окна, которое метки не знает (приложение
-# старее скилла под MEETING_ANY_APP_VERSION=1), берётся через UNMARKED_SECONDS: окно пишет отметку чуть позже
-# current.json. Окно закрыто без старта - код 5. Окно Linux вышло с отказом (нет дисплея) - его строка, без ожидания
-# срока.
+# с чужой меткой - окна другой сессии, ждём дальше. Встреча без отметки берётся через UNMARKED_SECONDS (окно пишет
+# отметку чуть позже current.json): её начало своё окно, которое метки не знает (приложение старее скилла под
+# MEETING_ANY_APP_VERSION=1) или не смогло записать отметку, - но так же возьмётся и встреча, начатая в это время
+# без метки (meeting start из терминала, окно, открытое руками). Окно закрыто без старта - код 5. Окно Linux вышло
+# с отказом (нет дисплея) - его строка, без ожидания срока. Каталог встречи не разобрался - на следующем опросе
+# снова.
 wait_new_meeting() {
     local timeout=${MEETING_START_TIMEOUT:-300} deadline id code seen="" directory="" seen_at=0
     deadline=$((SECONDS + timeout))
@@ -55,6 +57,7 @@ wait_new_meeting() {
                 seen_at=$SECONDS
                 directory=$(bash "$here/meeting-dir" "$(bash "$here/current-field" "$root/current.json" directory)" 2>/dev/null ||
                     true)
+                [ -n "$directory" ] || seen=""
             fi
             if [ -n "$directory" ]; then
                 if [ -f "$directory/session" ]; then
