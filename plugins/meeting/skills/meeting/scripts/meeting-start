@@ -25,10 +25,12 @@
 # старта. Корень встреч окну передаётся тот же, по которому скрипт ждёт новую встречу (meeting-dir --root), — иначе
 # запись легла бы в один корень, а ожидание шло бы в другом.
 #
-# --screen [<монитор>] — снимать экран встречи: окно показывает его в форме; номер монитора — только в Windows, отказ
-# на Linux даёт окно.
+# Режим собеседования и экран выбираются в форме окна (docs/specs/2026-12-04-interview-in-window.md): ключи прошлых
+# версий (--mode и его ключи, --screen) - отказ кодом 2. Окну уходит, где запускать claude для подсказок
+# собеседования: путь claude этой сессии (--claude), а в WSL и дистрибутив (--claude-wsl) - окно Windows зовёт его
+# через wsl.exe, который профиль не читает и claude из PATH не находит. claude в PATH нет - окно возьмёт свой.
 #
-# meeting-start <имя> [файл словаря] [--screen [<монитор>]]
+# meeting-start <имя> [файл словаря]
 set -euo pipefail
 
 # SECONDS целые: встреча без отметки берётся через 2-3 с после того, как её увидели.
@@ -83,16 +85,13 @@ wait_new_meeting() {
     fail "Новая встреча не началась за $timeout с: в окне записи не нажали «Начать запись», или причина — в окне."
 }
 
-usage="meeting-start <имя> [файл словаря] [--screen [<монитор>]]"
+usage="meeting-start <имя> [файл словаря]"
 positional=()
-screen=""
-monitor=""
 while [ $# -gt 0 ]; do
     case $1 in
-        --screen)
-            screen=1
-            shift
-            if [ $# -gt 0 ] && [[ $1 =~ ^[0-9]+$ ]]; then monitor=$1; shift; fi
+        --mode | --context | --notes | --model | --screen | --screen-model)
+            echo "Режим собеседования и экран выбираются в окне записи: ключ «$1» не нужен. $usage" >&2
+            exit 2
             ;;
         --*) echo "Ключ «$1» не знаю. $usage" >&2; exit 2 ;;
         *) positional+=("$1"); shift ;;
@@ -102,6 +101,7 @@ done
 set -- "${positional[@]}"
 
 here="$(cd "$(dirname "$0")" && pwd)"
+claude=$(command -v claude || true)
 # Отказ platform (WSL без Windows, другая ОС) — выход с ним же: присваивание под set -e.
 os=$(bash "$here/platform")
 windows=
@@ -139,7 +139,7 @@ if [ -z "$windows" ]; then
     args=(--name "$1" --session "$session")
     # Окно открывается в своём каталоге: словарь — абсолютным путём.
     [ -z "$glossary" ] || args+=(--glossary "$(cd "$(dirname "$glossary")" && pwd)/$(basename "$glossary")")
-    [ -z "$screen" ] || args+=(--screen ${monitor:+"$monitor"})
+    [ -z "$claude" ] || args+=(--claude "$claude")
     window_err=$(mktemp)
     trap 'rm -f "$window_err"' EXIT
     # Своя сессия процессов: окно живёт дольше этого скрипта и вызова Bash сессии.
@@ -155,11 +155,21 @@ window_root=$(bash "$here/windows-path" "$root")
 # Имя, словарь и корень — переменными окружения, а не в командной строке PowerShell: кавычки и кириллица не ломают
 # команду.
 export MEETING_START_NAME=$1 MEETING_START_GLOSSARY=$glossary MEETING_START_ROOT=$window_root MEETING_START_SESSION=$session
-# Экран — пусто (не снимать), «on» (основной монитор) или номер монитора.
-MEETING_START_SCREEN=""
-[ -z "$screen" ] || MEETING_START_SCREEN=${monitor:-on}
-export MEETING_START_SCREEN
-export WSLENV="${WSLENV:+$WSLENV:}MEETING_START_NAME:MEETING_START_GLOSSARY:MEETING_START_ROOT:MEETING_START_SCREEN:MEETING_START_SESSION"
+# claude: из WSL - путь внутри дистрибутива и его имя (без пробелов: их WSL не допускает), из Git Bash - путь Windows.
+MEETING_START_CLAUDE=""
+MEETING_START_CLAUDE_WSL=""
+if [ -n "$claude" ]; then
+    if [ -n "${WSL_DISTRO_NAME:-}" ]; then
+        if [[ $WSL_DISTRO_NAME =~ ^[A-Za-z0-9._-]+$ ]]; then
+            MEETING_START_CLAUDE=$claude
+            MEETING_START_CLAUDE_WSL=$WSL_DISTRO_NAME
+        fi
+    else
+        MEETING_START_CLAUDE=$(cygpath -w "$claude")
+    fi
+fi
+export MEETING_START_CLAUDE MEETING_START_CLAUDE_WSL
+export WSLENV="${WSLENV:+$WSLENV:}MEETING_START_NAME:MEETING_START_GLOSSARY:MEETING_START_ROOT:MEETING_START_SESSION:MEETING_START_CLAUDE:MEETING_START_CLAUDE_WSL"
 # Git Bash переделывает похожие на путь значения переменных (/x → C:/Program Files/Git/x), когда запускает программу
 # Windows: имя «/ретро» дошло бы чужим. Переменные MEETING_* — как есть.
 export MSYS2_ENV_CONV_EXCL="${MSYS2_ENV_CONV_EXCL:+$MSYS2_ENV_CONV_EXCL;}MEETING_"
@@ -172,8 +182,8 @@ $window = Join-Path $env:LOCALAPPDATA "MeetingAssistant\app\meeting-window.exe"
 if (-not (Test-Path $window)) { [Console]::Error.WriteLine("Приложение записи не установлено: нет $window. Поставить — meeting-install."); exit 3 }
 $arguments = "--name `"$env:MEETING_START_NAME`" --session $env:MEETING_START_SESSION"
 if ($env:MEETING_START_GLOSSARY) { $arguments += " --glossary `"$env:MEETING_START_GLOSSARY`"" }
-if ($env:MEETING_START_SCREEN -eq "on") { $arguments += " --screen" }
-elseif ($env:MEETING_START_SCREEN) { $arguments += " --screen $([int]$env:MEETING_START_SCREEN)" }
+if ($env:MEETING_START_CLAUDE) { $arguments += " --claude `"$env:MEETING_START_CLAUDE`"" }
+if ($env:MEETING_START_CLAUDE_WSL) { $arguments += " --claude-wsl $env:MEETING_START_CLAUDE_WSL" }
 # Окно наследует окружение этого процесса: корень встреч и каталог моделей.
 Start-Process -FilePath $window -ArgumentList $arguments -WorkingDirectory $env:USERPROFILE
 ' && opened=0 || opened=$?
