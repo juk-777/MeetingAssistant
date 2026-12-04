@@ -21,7 +21,7 @@
 
 Новая папка `Meetings/Interview` в Application:
 
-- `InterviewRole` (`Candidate`, `Interviewer`) и `InterviewSettings(Role, Context, Notes, Model, ScreenModel, Notify)`:
+- `InterviewRole` (`Candidate`, `Interviewer`) и `InterviewSettings(Role, Context, Notes, Model, ScreenModel)`:
   `Notes` - уже склеенный текст заметок (`# <имя файла>`, пустая строка, содержимое, пустая строка - как в
   `meeting-mode`), обрезка до 30000 байт UTF-8 - в правилах.
 - `InterviewRules` - тексты системных промптов кандидата, интервьюера и описания экрана, дословно из

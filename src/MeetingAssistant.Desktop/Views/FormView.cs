@@ -157,7 +157,8 @@ internal sealed class FormView : UserControl
                 return;
             }
 
-            // Заметки читаются как текст и уходят в правила модели: PDF или DOCX дали бы ей мусор вместо резюме.
+            // Заметки читаются как текст и уходят в правила модели: по умолчанию диалог показывает текстовые файлы,
+            // PDF или DOCX дали бы ей мусор вместо резюме. «Все файлы» - для текста с другим расширением.
             IReadOnlyList<IStorageFile> files = await top.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
             {
                 Title = "Заметки собеседования: резюме, вакансия",
