@@ -480,7 +480,8 @@ dir_WhenNoCurrent_Fails() {
     fi
 }
 
-# Заглушка powershell.exe для meeting-start: пишет переданные имя, словарь, корень, экран и метку в start.args; если
+# Заглушка powershell.exe для meeting-start: время открытия окна (нс) пишет в start.launched, переданные имя, словарь,
+# корень, экран и метку - в start.args; если
 # подготовлен start.next - через секунду кладёт его в current.json корня и отметку session с меткой в каталог этой
 # встречи, как окно по «Начать запись» (при start.nomark - без отметки, как окно, не знающее метки); если подготовлен
 # start.foreign - кладёт его в current.json раньше, как встреча окна другой сессии; если подготовлен start.closed -
