@@ -481,8 +481,8 @@ dir_WhenNoCurrent_Fails() {
 }
 
 # Заглушка powershell.exe для meeting-start: пишет переданные имя, словарь, корень, экран и метку в start.args; если
-# подготовлен start.next — через секунду кладёт его в current.json корня, как встреча, начатая кнопкой «Начать
-# запись»; если подготовлен start.closed — через секунду кладёт window-closed с меткой, как окно, закрытое без старта.
+# подготовлен start.next - через секунду кладёт его в current.json корня, как встреча, начатая кнопкой «Начать
+# запись»; если подготовлен start.closed - через секунду кладёт window-closed с меткой, как окно, закрытое без старта.
 stub_start() {
     rm -rf "$work/stub-start" "$work/start.args" "$work/start.next" "$work/start.closed" "$work/start-root/window-closed"
     mkdir -p "$work/stub-start" "$work/start-root"
@@ -515,7 +515,7 @@ start_WhenNewMeetingAppears_PrintsItsDirectoryAndPassesName() {
     [[ $(sed -n 5p "$work/start.args") =~ ^[0-9a-f]{16}$ ]] || { echo "метка:"; cat "$work/start.args"; return 1; }
 }
 
-# Метка — своя у каждого запуска: по ней сессия отличает свои окна от окон другой сессии.
+# Метка - своя у каждого запуска: по ней сессия отличает свои окна от окон другой сессии.
 start_WhenStartedTwice_PassesDifferentSessions() {
     local first
     new_meeting
@@ -556,7 +556,7 @@ start_WhenWindowClosedWithoutStart_ExitsWithCode5BeforeTimeout() {
     [ $((SECONDS - started)) -lt 10 ] || { echo "ждал срок: $((SECONDS - started)) с"; return 1; }
 }
 
-# Отметка закрытия чужого или прошлого окна (другая метка, пустая — окно без метки) не обрывает запуск и остаётся:
+# Отметка закрытия чужого или прошлого окна (другая метка, пустая - окно без метки) не обрывает запуск и остаётся:
 # её может ждать meeting-next другой сессии.
 start_WhenOtherWindowClosedMarkLeft_WaitsForMeetingAndKeepsMark() {
     local mark got
@@ -641,7 +641,7 @@ start_WhenRootNotSet_ExitsAsNotInstalled() {
 NEXT_SESSION=0123456789abcdef
 
 # next_setup: корень встреч next-root, законченная встреча окна сессии $finished с меткой NEXT_SESSION, current.json
-# всё ещё указывает на неё — как сразу после «Остановить запись».
+# всё ещё указывает на неё - как сразу после «Остановить запись».
 next_setup() {
     rm -rf "$work/next-root" "$work/next.out" "$work/next.out.code"
     mkdir -p "$work/next-root"
@@ -650,7 +650,7 @@ next_setup() {
     current_json "$work/next-root/current.json" finished "$finished"
 }
 
-# next_meeting <метка>: каталог новой встречи в $next, с отметкой session (пустая метка — без отметки).
+# next_meeting <метка>: каталог новой встречи в $next, с отметкой session (пустая метка - без отметки).
 next_meeting() {
     next=$(mktemp -d "$work/meeting.XXXX")
     [ -z "$1" ] || printf '%s' "$1" > "$next/session"
@@ -661,7 +661,7 @@ next_started() {
     current_json "$work/next-root/current.json" "started-$RANDOM" "$next"
 }
 
-# run_next [срок] [PATH]: meeting-next для $finished в фоне; вывод — next.out, код выхода — next.out.code.
+# run_next [срок] [PATH]: meeting-next для $finished в фоне; вывод - next.out, код выхода - next.out.code.
 run_next() {
     ( PATH="${2:-$PATH}" MEETINGS_ROOT="$work/next-root" MEETING_NEXT_TIMEOUT=${1:-20} \
         timeout 30 bash "$bin/meeting-next" "$finished" > "$work/next.out" 2> "$work/next.out.err"

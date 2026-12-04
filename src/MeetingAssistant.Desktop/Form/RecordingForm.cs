@@ -32,7 +32,7 @@ internal sealed class RecordingForm
     public ScreenArgument? Screen { get; }
 
     /// <summary>
-    /// Метка сессии, открывшей окно; <see langword="null"/> — окно открыто не сессией.
+    /// Метка сессии, открывшей окно; <see langword="null"/> - окно открыто не сессией.
     /// </summary>
     public string? Session { get; }
 
@@ -68,7 +68,7 @@ internal sealed class RecordingForm
     public void MarkStarted() => Started = true;
 
     /// <summary>
-    /// Аргументы окна следующей встречи: та же форма и метка сессии, устройства — из запомненного.
+    /// Аргументы окна следующей встречи: та же форма и метка сессии, устройства - из запомненного.
     /// </summary>
     public WindowArguments Next() => new(Name, Glossary, Screen, Session);
 }

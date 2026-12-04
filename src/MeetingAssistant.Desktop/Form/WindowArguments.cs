@@ -11,7 +11,7 @@ namespace MeetingAssistant.Desktop.Form;
 /// <param name="Screen">Снимать экран; <see langword="null"/> — не снимать.</param>
 /// <param name="Session">
 /// Метка сессии, открывшей окно (<c>meeting-start</c>): идёт в окна «Новой встречи» и в отметки, по которым сессия
-/// находит следующую встречу этого окна; <see langword="null"/> — окно открыто не сессией.
+/// находит следующую встречу этого окна; <see langword="null"/> - окно открыто не сессией.
 /// </param>
 internal sealed record WindowArguments(string? Name, string? Glossary, ScreenArgument? Screen, string? Session = null)
 {
