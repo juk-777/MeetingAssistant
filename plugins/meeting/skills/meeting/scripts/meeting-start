@@ -8,6 +8,8 @@
 #
 # Окну уходит метка этого запуска (--session): «Новая встреча» передаёт её следующему окну, встреча окна несёт её
 # в отметке session, и по ней meeting-next находит следующую встречу (docs/specs/2026-12-04-follow-next-meeting.md).
+# По ней же и этот скрипт берёт только встречу своего окна: встреча, начатая в это время в окне другой сессии, -
+# не его.
 # Окно, закрытое без старта, кладёт в корень встреч window-closed со своей меткой - тогда выход сразу, кодом 5.
 # Отметка с другой меткой или пустая - чужого или прошлого окна: она не мешает и не удаляется, её может ждать
 # meeting-next другой сессии.
@@ -29,21 +31,39 @@
 # meeting-start <имя> [файл словаря] [--screen [<монитор>]]
 set -euo pipefail
 
+# SECONDS целые: встреча без отметки берётся через 2-3 с после того, как её увидели.
+UNMARKED_SECONDS=3
+
 fail() {
     printf '%s\n' "$1" >&2
     exit 1
 }
 
-# Новая встреча — current.json с другим id: её каталог, и скрипт кончается. Окно закрыто без старта — код 5. Окно
-# Linux вышло с отказом (нет дисплея) — его строка, без ожидания срока.
+# Новая встреча - current.json с другим id и отметкой session этого запуска: её каталог, и скрипт кончается. Встреча
+# с чужой меткой - окна другой сессии, ждём дальше. Встреча без отметки - окна, которое метки не знает (приложение
+# старее скилла под MEETING_ANY_APP_VERSION=1), берётся через UNMARKED_SECONDS: окно пишет отметку чуть позже
+# current.json. Окно закрыто без старта - код 5. Окно Linux вышло с отказом (нет дисплея) - его строка, без ожидания
+# срока.
 wait_new_meeting() {
-    local timeout=${MEETING_START_TIMEOUT:-300} deadline id code
+    local timeout=${MEETING_START_TIMEOUT:-300} deadline id code seen="" directory="" seen_at=0
     deadline=$((SECONDS + timeout))
     while [ $SECONDS -lt $deadline ]; do
         id=$(bash "$here/current-field" "$root/current.json" id 2>/dev/null || true)
         if [ -n "$id" ] && [ "$id" != "$previous" ]; then
-            bash "$here/meeting-dir"
-            exit 0
+            if [ "$id" != "$seen" ]; then
+                seen=$id
+                seen_at=$SECONDS
+                directory=$(bash "$here/meeting-dir" "$(bash "$here/current-field" "$root/current.json" directory)" 2>/dev/null ||
+                    true)
+            fi
+            if [ -n "$directory" ]; then
+                if [ -f "$directory/session" ]; then
+                    [ "$(cat "$directory/session")" != "$session" ] || { printf '%s\n' "$directory"; exit 0; }
+                elif [ $((SECONDS - seen_at)) -ge "$UNMARKED_SECONDS" ]; then
+                    printf '%s\n' "$directory"
+                    exit 0
+                fi
+            fi
         fi
         if [ -f "$closed" ] && [ "$(cat "$closed")" = "$session" ]; then
             echo "Окно записи закрыто, встреча не начата." >&2

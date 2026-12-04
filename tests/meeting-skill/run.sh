@@ -481,16 +481,31 @@ dir_WhenNoCurrent_Fails() {
 }
 
 # Заглушка powershell.exe для meeting-start: пишет переданные имя, словарь, корень, экран и метку в start.args; если
-# подготовлен start.next - через секунду кладёт его в current.json корня, как встреча, начатая кнопкой «Начать
-# запись»; если подготовлен start.closed - через секунду кладёт window-closed с меткой, как окно, закрытое без старта.
+# подготовлен start.next - через секунду кладёт его в current.json корня и отметку session с меткой в каталог этой
+# встречи, как окно по «Начать запись» (при start.nomark - без отметки, как окно, не знающее метки); если подготовлен
+# start.foreign - кладёт его в current.json раньше, как встреча окна другой сессии; если подготовлен start.closed -
+# через секунду кладёт window-closed с меткой, как окно, закрытое без старта.
 stub_start() {
-    rm -rf "$work/stub-start" "$work/start.args" "$work/start.next" "$work/start.closed" "$work/start-root/window-closed"
+    rm -rf "$work/stub-start" "$work/start.args" "$work/start.next" "$work/start.closed" "$work/start.nomark" \
+        "$work/start.foreign" "$work/start-root/window-closed"
     mkdir -p "$work/stub-start" "$work/start-root"
     cat > "$work/stub-start/powershell.exe" <<EOF
 #!/usr/bin/env bash
 printf '%s\n%s\n%s\n%s\n%s\n' "\$MEETING_START_NAME" "\$MEETING_START_GLOSSARY" "\$MEETING_START_ROOT" "\$MEETING_START_SCREEN" \
     "\$MEETING_START_SESSION" > "$work/start.args"
-[ ! -f "$work/start.next" ] || ( sleep 1; cp "$work/start.next" "$work/start-root/current.json" ) > /dev/null 2>&1 &
+delay=1
+if [ -f "$work/start.foreign" ]; then
+    ( sleep 1; cp "$work/start.foreign" "$work/start-root/current.json" ) > /dev/null 2>&1 &
+    delay=2
+fi
+if [ -f "$work/start.next" ]; then
+    (
+        sleep "\$delay"
+        [ -f "$work/start.nomark" ] ||
+            printf '%s' "\$MEETING_START_SESSION" > "\$(bash "$bin/current-field" "$work/start.next" directory)/session"
+        cp "$work/start.next" "$work/start-root/current.json"
+    ) > /dev/null 2>&1 &
+fi
 [ ! -f "$work/start.closed" ] ||
     ( sleep 1; printf '%s' "\$MEETING_START_SESSION" > "$work/start-root/window-closed" ) > /dev/null 2>&1 &
 EOF
@@ -513,6 +528,34 @@ start_WhenNewMeetingAppears_PrintsItsDirectoryAndPassesName() {
     # Окну передан тот корень, где ждали встречу, — в виде, понятном Windows.
     [ "$(sed -n 3p "$work/start.args")" = "$(windows_path "$work/start-root")" ] || { cat "$work/start.args"; return 1; }
     [[ $(sed -n 5p "$work/start.args") =~ ^[0-9a-f]{16}$ ]] || { echo "метка:"; cat "$work/start.args"; return 1; }
+}
+
+# Встреча, начатая в окне другой сессии, пока человек выбирает устройства, - не своя: ждём встречу своего окна.
+start_WhenOtherWindowMeetingStartsFirst_WaitsForOwnMeeting() {
+    local foreign got
+    foreign=$(mktemp -d "$work/meeting.XXXX")
+    printf ffffffffffffffff > "$foreign/session"
+    new_meeting
+    stub_start
+    current_json "$work/start.foreign" foreign "$foreign"
+    current_json "$work/start.next" own "$meeting"
+
+    got=$(PATH="$work/stub-start:$PATH" MEETINGS_ROOT="$work/start-root" MEETING_START_TIMEOUT=10 \
+        timeout 15 bash "$bin/meeting-start" 'x') || return 1
+    [ "$got" = "$meeting" ] || { echo "получено: $got, чужая: $foreign"; return 1; }
+}
+
+# Окно старее скилла (запуск под MEETING_ANY_APP_VERSION=1) метки не знает: его встреча берётся и без отметки.
+start_WhenMeetingHasNoSessionMark_TakesItAfterPause() {
+    local got
+    new_meeting
+    stub_start
+    current_json "$work/start.next" new "$meeting"
+    touch "$work/start.nomark"
+
+    got=$(PATH="$work/stub-start:$PATH" MEETINGS_ROOT="$work/start-root" MEETING_START_TIMEOUT=10 \
+        timeout 15 bash "$bin/meeting-start" 'x') || return 1
+    [ "$got" = "$meeting" ] || { echo "получено: $got"; return 1; }
 }
 
 # Метка - своя у каждого запуска: по ней сессия отличает свои окна от окон другой сессии.
@@ -1618,7 +1661,8 @@ EOF
 }
 
 # linux_window_stub: заглушка окна записи рядом с установленным meeting. Пишет аргументы в linux-window.args и
-# настройки в linux-meeting.env; приготовленный start.next кладёт как current.json корня, как «Начать запись»; при
+# настройки в linux-meeting.env; приготовленный start.next кладёт как current.json корня с отметкой session из
+# --session в каталоге встречи, как «Начать запись»; при
 # start.closed кладёт window-closed с меткой из --session, как окно, закрытое без старта; при window.fail отказывает,
 # как без дисплея.
 linux_window_stub() {
@@ -1628,13 +1672,16 @@ linux_window_stub() {
 printf '%s\n' "\$@" > "$work/linux-window.args"
 printf '%s\n%s\n%s\n' "\$Storage__MeetingsRoot" "\$Speech__ModelsDirectory" "\${Speech__RefineThreads:-}" > "$work/linux-meeting.env"
 [ ! -f "$work/window.fail" ] || { echo 'Нет графического дисплея' >&2; exit 2; }
-[ ! -f "$work/start.next" ] || cp "$work/start.next" "\$Storage__MeetingsRoot/current.json"
 session=""
 previous=""
 for argument in "\$@"; do
     [ "\$previous" != --session ] || session=\$argument
     previous=\$argument
 done
+if [ -f "$work/start.next" ]; then
+    printf '%s' "\$session" > "\$(bash "$bin/current-field" "$work/start.next" directory)/session"
+    cp "$work/start.next" "\$Storage__MeetingsRoot/current.json"
+fi
 [ ! -f "$work/start.closed" ] || printf '%s' "\$session" > "\$Storage__MeetingsRoot/window-closed"
 EOF
     chmod +x "$window"
