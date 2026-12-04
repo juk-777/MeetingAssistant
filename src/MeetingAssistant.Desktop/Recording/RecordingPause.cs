@@ -51,7 +51,7 @@ internal sealed class PausableScreenSource(IScreenSource source, RecordingPause 
     {
         if (pause.Paused)
         {
-            // Наблюдатель примет это за сбой снимка: одна строка в лог, снимков на паузе нет.
+            // Наблюдатель примет это за сбой снимка; снимки уже падали, так что новой строки в лог нет.
             return _last ?? throw new InvalidOperationException("Запись на паузе, снимка до паузы нет.");
         }
 
