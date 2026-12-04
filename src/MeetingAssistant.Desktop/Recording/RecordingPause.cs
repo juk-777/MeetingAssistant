@@ -37,10 +37,11 @@ internal sealed class PausableAudioSource(IAudioSource source, RecordingPause pa
 }
 
 /// <summary>
-/// На паузе экран не снимается: наблюдатель получает последний кадр до паузы, и смены нет.
+/// На паузе экран не снимается: наблюдатель получает последний кадр до паузы, новых кадров нет.
 /// </summary>
 /// <remarks>
-/// Кадр зовёт один поток наблюдателя экрана, поэтому последний кадр хранится без синхронизации.
+/// Кадр зовёт один поток наблюдателя экрана, поэтому последний кадр хранится без синхронизации. Упавший снимок
+/// забывает кадр: пауза после сбоев отвечает отказом, и наблюдатель не пишет в лог ложный возврат снимков.
 /// </remarks>
 internal sealed class PausableScreenSource(IScreenSource source, RecordingPause pause) : IScreenSource
 {
@@ -54,7 +55,15 @@ internal sealed class PausableScreenSource(IScreenSource source, RecordingPause 
             return _last ?? throw new InvalidOperationException("Запись на паузе, снимка до паузы нет.");
         }
 
-        _last = source.Capture();
-        return _last;
+        try
+        {
+            _last = source.Capture();
+            return _last;
+        }
+        catch
+        {
+            _last = null;
+            throw;
+        }
     }
 }

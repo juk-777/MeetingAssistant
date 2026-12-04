@@ -119,6 +119,21 @@ public sealed class RecordingPauseTests : IDisposable
         monitor.Captures.ShouldBe(0);
     }
 
+    [Fact]
+    public void Screen_WhenPausedAfterFailedCapture_FailsInsteadOfGivingFrameFromBeforeFailure()
+    {
+        var monitor = new CountingScreen();
+        var screen = new PausableScreenSource(monitor, _pause);
+        _ = screen.Capture();
+        monitor.Failing = true;
+        _ = Should.Throw<InvalidOperationException>(screen.Capture);
+
+        _pause.Paused = true;
+
+        _ = Should.Throw<InvalidOperationException>(screen.Capture);
+        monitor.Captures.ShouldBe(2);
+    }
+
     private static AudioChunk Chunk(Channel channel, params float[] samples) => new(channel, samples);
 
     private static async Task<IReadOnlyList<AudioChunk>> ReadAll(IAudioSource source)
@@ -163,10 +178,12 @@ public sealed class RecordingPauseTests : IDisposable
     {
         public int Captures { get; private set; }
 
+        public bool Failing { get; set; }
+
         public ScreenFrame Capture()
         {
             Captures++;
-            return new ScreenFrame(1, 1, new byte[3]);
+            return Failing ? throw new InvalidOperationException("экран заблокирован") : new ScreenFrame(1, 1, new byte[3]);
         }
     }
 }
