@@ -776,6 +776,15 @@ next_WhenNothingNewUntilTimeout_ExitsWithoutOutput() {
     [ $((SECONDS - started)) -ge 2 ] || { echo "вышел раньше срока"; return 1; }
 }
 
+# Каталог законченной встречи в другом написании (косая в конце) - всё та же встреча, а не следующая.
+next_WhenFinishedGivenWithTrailingSlash_DoesNotTakeItAsNext() {
+    next_setup
+    finished="$finished/"
+    run_next 2
+    next_exit 8 || return 1
+    [ ! -s "$work/next.out" ] || { echo "вывод: $(cat "$work/next.out")"; return 1; }
+}
+
 # Процесс записи под Windows пишет в current.json путь Windows: каталог печатается в виде этой оболочки.
 next_WhenCurrentHasWindowsPath_PrintsLocalDirectory() {
     next_setup
