@@ -144,6 +144,17 @@ internal sealed class RecordingSession : IDisposable
             warning = $"Уведомления не включились: {exception.Message}";
         }
 
+        try
+        {
+            MeetingMarkers.MarkSession(meetingDirectory, form.Session);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            // Без отметки встреча записывается, только сессия не подключится к следующей встрече окна сама.
+            string problem = $"Сессия не подключится к следующей встрече сама: {exception.Message}";
+            warning = warning is null ? problem : $"{warning}\n{problem}";
+        }
+
         form.MarkStarted();
 
         IAudioSource source = capture.RecordToMeeting(new LevelMeterAudioSource(devices.Value.Source, Progress));

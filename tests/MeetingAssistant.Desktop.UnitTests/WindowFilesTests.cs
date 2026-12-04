@@ -6,6 +6,8 @@ namespace MeetingAssistant.Desktop.UnitTests;
 
 public sealed class WindowFilesTests : IDisposable
 {
+    private const string Session = "0123456789abcdef";
+
     private readonly string _directory = Directory.CreateTempSubdirectory("ma-window-").FullName;
 
     public void Dispose() => Directory.Delete(_directory, recursive: true);
@@ -69,18 +71,49 @@ public sealed class WindowFilesTests : IDisposable
         File.Exists(Path.Combine(_directory, MeetingMarkers.Notify)).ShouldBe(expected);
     }
 
-    [Fact]
-    public void MarkClosed_WhenNotStarted_WritesMark()
+    [Theory]
+    [InlineData(Session)]
+    [InlineData(null)]
+    public void MarkSession_WritesLabelOnlyWhenGiven(string? session)
     {
-        MeetingMarkers.MarkClosed(_directory, Form().Started);
+        MeetingMarkers.MarkSession(_directory, session);
 
-        File.Exists(Path.Combine(_directory, MeetingMarkers.WindowClosed)).ShouldBeTrue();
+        string path = Path.Combine(_directory, MeetingMarkers.Session);
+        (File.Exists(path) ? File.ReadAllText(path) : null).ShouldBe(session);
+    }
+
+    [Fact]
+    public void MarkClosed_WhenNotStarted_WritesEmptyMark()
+    {
+        MeetingMarkers.MarkClosed(_directory, Form().Started, session: null, handedOver: false);
+
+        File.ReadAllText(Path.Combine(_directory, MeetingMarkers.WindowClosed)).ShouldBeEmpty();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void MarkClosed_WhenSessionGiven_WritesLabelBeforeAndAfterStart(bool started)
+    {
+        MeetingMarkers.MarkClosed(_directory, started, Session, handedOver: false);
+
+        File.ReadAllText(Path.Combine(_directory, MeetingMarkers.WindowClosed)).ShouldBe(Session);
+    }
+
+    [Theory]
+    [InlineData(Session)]
+    [InlineData(null)]
+    public void MarkClosed_WhenHandedOverToNextWindow_WritesNothing(string? session)
+    {
+        MeetingMarkers.MarkClosed(_directory, started: true, session, handedOver: true);
+
+        File.Exists(Path.Combine(_directory, MeetingMarkers.WindowClosed)).ShouldBeFalse();
     }
 
     [Fact]
     public void MarkClosed_WhenRootUnknown_DoesNotFail()
     {
-        Should.NotThrow(() => MeetingMarkers.MarkClosed(null, started: false));
+        Should.NotThrow(() => MeetingMarkers.MarkClosed(null, started: false, Session, handedOver: false));
     }
 
     [Fact]
@@ -94,12 +127,12 @@ public sealed class WindowFilesTests : IDisposable
     }
 
     [Fact]
-    public void MarkClosed_WhenStarted_WritesNothing()
+    public void MarkClosed_WhenStartedWithoutSession_WritesNothing()
     {
         RecordingForm form = Form();
         form.MarkStarted();
 
-        MeetingMarkers.MarkClosed(_directory, form.Started);
+        MeetingMarkers.MarkClosed(_directory, form.Started, session: null, handedOver: false);
 
         File.Exists(Path.Combine(_directory, MeetingMarkers.WindowClosed)).ShouldBeFalse();
     }

@@ -11,7 +11,13 @@ internal static class MeetingMarkers
     public const string Notify = "notify";
 
     /// <summary>
-    /// Отметка корня встреч: окно закрыли без старта (её ждёт <c>meeting-start</c>, чтобы не ждать срока).
+    /// Отметка встречи: метка сессии, открывшей окно (по ней <c>meeting-next</c> узнаёт встречу «Новой встречи»).
+    /// </summary>
+    public const string Session = "session";
+
+    /// <summary>
+    /// Отметка корня встреч: окно закрыли, и следующего окна оно не открыло. Внутри — метка сессии окна: по ней
+    /// <c>meeting-start</c> и <c>meeting-next</c> отличают своё окно от чужого.
     /// </summary>
     public const string WindowClosed = "window-closed";
 
@@ -23,14 +29,29 @@ internal static class MeetingMarkers
         }
     }
 
-    /// <summary>
-    /// Окно закрывается: без старта — отметка в корне встреч, если корень известен и абсолютен.
-    /// </summary>
-    public static void MarkClosed(string? meetingsRoot, bool started)
+    public static void MarkSession(string meetingDirectory, string? session)
     {
-        if (!started && !string.IsNullOrEmpty(meetingsRoot) && Path.IsPathFullyQualified(meetingsRoot) && Directory.Exists(meetingsRoot))
+        if (session is not null)
         {
-            File.WriteAllBytes(Path.Combine(meetingsRoot, WindowClosed), []);
+            File.WriteAllText(Path.Combine(meetingDirectory, Session), session);
+        }
+    }
+
+    /// <summary>
+    /// Окно закрывается, не передав встречи следующему окну: окно сессии — отметка с её меткой при любом закрытии
+    /// (сессия ждёт, пока цепочка окон не кончится); окно без метки — пустая отметка, только если запись не начата.
+    /// Пишется, если корень известен и абсолютен.
+    /// </summary>
+    public static void MarkClosed(string? meetingsRoot, bool started, string? session, bool handedOver)
+    {
+        if (handedOver || (session is null && started))
+        {
+            return;
+        }
+
+        if (!string.IsNullOrEmpty(meetingsRoot) && Path.IsPathFullyQualified(meetingsRoot) && Directory.Exists(meetingsRoot))
+        {
+            File.WriteAllText(Path.Combine(meetingsRoot, WindowClosed), session ?? string.Empty);
         }
     }
 }
