@@ -148,6 +148,35 @@ public sealed class RecordingViewTests
         view.Pause.IsEffectivelyVisible.ShouldBeFalse();
     });
 
+    [Fact]
+    public Task Constructor_WithHints_ShowsPanelUnderTranscript() => HeadlessUi.Run(() =>
+    {
+        var view = new RecordingView("/tmp/meeting", "Микрофон", "Динамики", null, new Button(), new HintPanelView("Подсказки интервьюеру"));
+        var window = new Window { Width = 540, Height = WindowHeight, Content = view };
+        window.Show();
+
+        try
+        {
+            Settle(window);
+
+            ShownTexts(window).ShouldContain("Подсказок пока нет");
+            window.GetVisualDescendants().OfType<ScrollViewer>().Count().ShouldBe(2);
+        }
+        finally
+        {
+            window.Close();
+        }
+    });
+
+    [Fact]
+    public Task Constructor_WithoutHints_HasNoPanel() => InWindow((window, _, _) =>
+    {
+        Settle(window);
+
+        ShownTexts(window).ShouldNotContain("Подсказок пока нет");
+        window.GetVisualDescendants().OfType<ScrollViewer>().Count().ShouldBe(1);
+    });
+
     private static string[] ShownTexts(Window window) =>
     [
         .. window.GetVisualDescendants()

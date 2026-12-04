@@ -2,6 +2,7 @@ using System.Diagnostics;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Threading;
+using MeetingAssistant.Application.Meetings.Interview;
 using MeetingAssistant.Desktop.Form;
 using MeetingAssistant.Desktop.Recording;
 using MeetingAssistant.Desktop.Views;
@@ -19,6 +20,7 @@ internal sealed class RecordingWindow : Window
     private static readonly TimeSpan ProgressInterval = TimeSpan.FromMilliseconds(100);
     private const double RecordingHeight = 700;
     private const double MinRecordingHeight = 480;
+    private static readonly TimeSpan HintsCloseLimit = TimeSpan.FromSeconds(5);
 
     private readonly WindowArguments _arguments;
     private readonly string? _argumentsError;
@@ -33,6 +35,7 @@ internal sealed class RecordingWindow : Window
     private Task? _recordingTask;
     private bool _closingAfterStop;
     private bool _recordingFinished;
+    private bool _hintsInterrupted;
 
     /// <summary>
     /// «Новая встреча» открыла следующее окно: цепочка окон продолжается, отметка закрытия не ставится.
@@ -216,7 +219,10 @@ internal sealed class RecordingWindow : Window
             // Как и при чтении: настройки окна не стоят отказа в записи.
         }
 
-        Result<StartedRecording> started = await _session.Start(_form, CancellationToken.None);
+        HintPanelView? hints = _form.Mode is { } mode
+            ? new HintPanelView(mode == InterviewRole.Candidate ? "Подсказки кандидату" : "Подсказки интервьюеру")
+            : null;
+        Result<StartedRecording> started = await _session.Start(_form, hints, CancellationToken.None);
 
         if (started.IsFailure)
         {
@@ -228,16 +234,16 @@ internal sealed class RecordingWindow : Window
             return;
         }
 
-        ShowRecording(_session, started.Value);
+        ShowRecording(_session, started.Value, hints);
     }
 
-    private void ShowRecording(RecordingSession session, StartedRecording started)
+    private void ShowRecording(RecordingSession session, StartedRecording started, HintPanelView? hints)
     {
         // Ход записи — выше формы: место отдаётся транскрипту, его высоту человек может менять.
         SizeToContent = SizeToContent.Manual;
         Height = RecordingWindowHeight();
         MinHeight = MinRecordingHeight;
-        var view = new RecordingView(started.Directory, started.Microphone, started.SystemSound, started.Warning, Ui.ThemeButton(SwitchTheme));
+        var view = new RecordingView(started.Directory, started.Microphone, started.SystemSound, started.Warning, Ui.ThemeButton(SwitchTheme), hints);
         _recordingView = view;
         Content = view;
         PlaceAfterLayout(center: false);
@@ -359,6 +365,14 @@ internal sealed class RecordingWindow : Window
             return;
         }
 
+        if (_session is { HasHints: true } session && !_hintsInterrupted)
+        {
+            e.Cancel = true;
+            _hintsInterrupted = true;
+            _ = CloseAfterHints(session);
+            return;
+        }
+
         // Окно, где приложение не собралось, тоже отмечается: корень встреч — из той же переменной, что у сессии.
         MeetingMarkers.MarkClosed(
             _session?.MeetingsRoot ?? Environment.GetEnvironmentVariable("Storage__MeetingsRoot"),
@@ -368,6 +382,23 @@ internal sealed class RecordingWindow : Window
 
         _session?.Dispose();
         _recording?.Dispose();
+    }
+
+    /// <summary>
+    /// Недописанная подсказка обрывается и пишется в журнал до выхода процесса; повисший журнал окно не держит.
+    /// </summary>
+    private async Task CloseAfterHints(RecordingSession session)
+    {
+        try
+        {
+            await session.InterruptHints().WaitAsync(HintsCloseLimit);
+        }
+        catch (TimeoutException)
+        {
+            // Журнал оборванной подсказки не записался за срок: окно закрывается без него.
+        }
+
+        Close();
     }
 
     private static string Describe(Error error) => $"{error.Code}: {error.Description}";

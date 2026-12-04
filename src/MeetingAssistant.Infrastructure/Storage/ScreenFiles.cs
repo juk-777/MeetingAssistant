@@ -39,3 +39,15 @@ internal sealed class ScreenFiles(MeetingDirectory meetingDirectory, TimeProvide
     public static string FileName(TimeSpan at) =>
         string.Create(CultureInfo.InvariantCulture, $"{(int)at.TotalHours:D2}-{at.Minutes:D2}-{at.Seconds:D2}.png");
 }
+
+/// <summary>
+/// Где лежат снимки встречи: для окна, которое отдаёт их на описание.
+/// </summary>
+public static class ScreenImages
+{
+    /// <summary>
+    /// Снимок смены экрана в момент <paramref name="at"/> от начала встречи.
+    /// </summary>
+    public static string Path(string meetingDirectory, TimeSpan at) =>
+        System.IO.Path.Combine(meetingDirectory, ScreenFiles.DirectoryName, ScreenFiles.FileName(at));
+}
