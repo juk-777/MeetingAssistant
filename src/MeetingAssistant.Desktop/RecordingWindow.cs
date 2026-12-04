@@ -34,6 +34,11 @@ internal sealed class RecordingWindow : Window
     private bool _closingAfterStop;
     private bool _recordingFinished;
 
+    /// <summary>
+    /// «Новая встреча» открыла следующее окно: цепочка окон продолжается, отметка закрытия не ставится.
+    /// </summary>
+    private bool _handedOver;
+
     public RecordingWindow(WindowArguments arguments, string? argumentsError)
     {
         _arguments = arguments;
@@ -323,12 +328,14 @@ internal sealed class RecordingWindow : Window
             return;
         }
 
+        _handedOver = true;
         Close();
     }
 
     /// <summary>
     /// Закрытие во время записи — та же остановка, что «Остановить запись»: окно закрывается, когда запись
-    /// дочистилась. Закрытие без старта отмечается для <c>meeting-start</c>.
+    /// дочистилась. Закрытие, не передавшее встречу следующему окну, отмечается для <c>meeting-start</c>
+    /// и <c>meeting-next</c> (<see cref="MeetingMarkers.MarkClosed"/>).
     /// </summary>
     private void OnClosing(object? sender, WindowClosingEventArgs e)
     {
@@ -344,7 +351,9 @@ internal sealed class RecordingWindow : Window
         // Окно, где приложение не собралось, тоже отмечается: корень встреч — из той же переменной, что у сессии.
         MeetingMarkers.MarkClosed(
             _session?.MeetingsRoot ?? Environment.GetEnvironmentVariable("Storage__MeetingsRoot"),
-            _form?.Started == true);
+            _form?.Started == true,
+            _arguments.Session,
+            _handedOver);
 
         _session?.Dispose();
         _recording?.Dispose();

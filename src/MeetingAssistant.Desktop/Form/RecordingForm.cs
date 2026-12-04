@@ -13,6 +13,7 @@ internal sealed class RecordingForm
         Name = arguments.Name ?? string.Empty;
         Glossary = arguments.Glossary;
         Screen = arguments.Screen;
+        Session = arguments.Session;
         Microphones = ChannelSelection.Build(devices.Microphones, settings.Microphone);
         SystemSounds = ChannelSelection.Build(devices.SystemSounds, settings.SystemSound);
         Microphone = Microphones.Selected;
@@ -29,6 +30,11 @@ internal sealed class RecordingForm
     public string? Glossary { get; set; }
 
     public ScreenArgument? Screen { get; }
+
+    /// <summary>
+    /// Метка сессии, открывшей окно; <see langword="null"/> - окно открыто не сессией.
+    /// </summary>
+    public string? Session { get; }
 
     public ChannelSelection Microphones { get; }
 
@@ -62,7 +68,7 @@ internal sealed class RecordingForm
     public void MarkStarted() => Started = true;
 
     /// <summary>
-    /// Аргументы окна следующей встречи: та же форма, устройства — из запомненного.
+    /// Аргументы окна следующей встречи: та же форма и метка сессии, устройства - из запомненного.
     /// </summary>
-    public WindowArguments Next() => new(Name, Glossary, Screen);
+    public WindowArguments Next() => new(Name, Glossary, Screen, Session);
 }

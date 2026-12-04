@@ -9,17 +9,22 @@ namespace MeetingAssistant.Desktop.Form;
 /// <param name="Name">Имя встречи.</param>
 /// <param name="Glossary">Файл словаря.</param>
 /// <param name="Screen">Снимать экран; <see langword="null"/> — не снимать.</param>
-internal sealed record WindowArguments(string? Name, string? Glossary, ScreenArgument? Screen)
+/// <param name="Session">
+/// Метка сессии, открывшей окно (<c>meeting-start</c>): идёт в окна «Новой встречи» и в отметки, по которым сессия
+/// находит следующую встречу этого окна; <see langword="null"/> - окно открыто не сессией.
+/// </param>
+internal sealed record WindowArguments(string? Name, string? Glossary, ScreenArgument? Screen, string? Session = null)
 {
     public const string InvalidCode = "Window.InvalidArguments";
 
-    public const string Usage = "meeting-window [--name <имя>] [--glossary <файл>] [--screen [<монитор>]]";
+    public const string Usage = "meeting-window [--name <имя>] [--glossary <файл>] [--screen [<монитор>]] [--session <метка>]";
 
     public static Result<WindowArguments> Parse(IReadOnlyList<string> args)
     {
         string? name = null;
         string? glossary = null;
         ScreenArgument? screen = null;
+        string? session = null;
 
         for (int i = 0; i < args.Count; i++)
         {
@@ -42,12 +47,15 @@ internal sealed record WindowArguments(string? Name, string? Glossary, ScreenArg
 
                     screen = new ScreenArgument(monitor);
                     break;
+                case "--session" when i + 1 < args.Count:
+                    session = args[++i];
+                    break;
                 default:
                     return Result.Failure<WindowArguments>(new Error(InvalidCode, $"Аргумент «{args[i]}» не знаю. {Usage}"));
             }
         }
 
-        return Result.Success(new WindowArguments(name, glossary, screen));
+        return Result.Success(new WindowArguments(name, glossary, screen, session));
     }
 
     /// <summary>
@@ -75,6 +83,11 @@ internal sealed record WindowArguments(string? Name, string? Glossary, ScreenArg
             {
                 args.Add(monitor.ToString(CultureInfo.InvariantCulture));
             }
+        }
+
+        if (Session is not null)
+        {
+            args.AddRange(["--session", Session]);
         }
 
         return args;
