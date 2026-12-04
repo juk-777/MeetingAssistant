@@ -42,7 +42,9 @@
   (Avalonia.Headless, `HeadlessUi` в тестах Desktop). Прогон — `scripts/test.sh`:
   `dotnet test` на SDK 10 с xunit.v3 находит ноль тестов, поэтому тестовые приложения запускаются напрямую.
   Один проект — `dotnet run --project tests/<проект>`. Ключи сборки (`-m:1`, `-v`) этой командой уходят тестовому
-  приложению, а не MSBuild: собрать отдельно `dotnet build`, затем `dotnet run --no-build --project …`.
+  приложению, а не MSBuild: собрать отдельно `dotnet build`, затем `dotnet run --no-build --project …`. Один класс -
+  `dotnet run --no-build --project … -- --filter-class <полное имя класса>`: ключ консольного xunit `-class` тестовое
+  приложение на Microsoft.Testing.Platform не принимает.
 - **Имена:** `MethodUnderTest_WhenScenario_ExpectedResult`.
 - **Unit** — домен и сценарии на двойниках портов. **Интеграционные** — настоящие модели sherpa-onnx и файлы во
   временном каталоге; нет моделей — тест падает с командой скачивания. **Архитектурные** — правило зависимостей

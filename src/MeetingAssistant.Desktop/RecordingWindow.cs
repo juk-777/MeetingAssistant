@@ -243,6 +243,12 @@ internal sealed class RecordingWindow : Window
         timer.Tick += (_, _) => ShowProgress();
         timer.Start();
 
+        view.Pause.Click += (_, _) =>
+        {
+            started.Pause.Paused = !started.Pause.Paused;
+            view.ShowPaused(started.Pause.Paused);
+        };
+
         var recording = new CancellationTokenSource();
         _recording = recording;
         view.Stop.Click += (_, _) =>

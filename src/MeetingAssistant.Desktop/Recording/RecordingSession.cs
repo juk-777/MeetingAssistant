@@ -100,6 +100,7 @@ internal sealed class RecordingSession : IDisposable
             glossary = await File.ReadAllLinesAsync(form.Glossary, cancellationToken);
         }
 
+        var pause = new RecordingPause();
         IScreenSource? screen = null;
 
         if (form.Screen is not null)
@@ -111,7 +112,7 @@ internal sealed class RecordingSession : IDisposable
                 return Result.Failure<StartedRecording>(monitor.Error);
             }
 
-            screen = monitor.Value;
+            screen = new PausableScreenSource(monitor.Value, pause);
         }
 
         ILiveCapture capture = _host.Services.GetRequiredService<ILiveCapture>();
@@ -157,9 +158,11 @@ internal sealed class RecordingSession : IDisposable
 
         form.MarkStarted();
 
-        IAudioSource source = capture.RecordToMeeting(new LevelMeterAudioSource(devices.Value.Source, Progress));
+        // Пауза - под всеми потребителями звука: пики окна и WAV встречи видят ту же тишину, что детектор речи.
+        IAudioSource source = capture.RecordToMeeting(
+            new LevelMeterAudioSource(new PausableAudioSource(devices.Value.Source, pause), Progress));
         return Result.Success(
-            new StartedRecording(source, screen, devices.Value.Microphone, devices.Value.SystemSound, meetingDirectory, warning));
+            new StartedRecording(source, screen, devices.Value.Microphone, devices.Value.SystemSound, meetingDirectory, warning, pause));
     }
 
     /// <summary>
@@ -185,10 +188,12 @@ internal sealed class RecordingSession : IDisposable
 /// <param name="SystemSound">Устройство «Собеседников».</param>
 /// <param name="Directory">Каталог встречи.</param>
 /// <param name="Warning">Что не удалось, хотя запись идёт; <see langword="null"/> — всё удалось.</param>
+/// <param name="Pause">Пауза этой записи: включает окно, слушают звук и экран.</param>
 internal sealed record StartedRecording(
     IAudioSource Source,
     IScreenSource? Screen,
     string Microphone,
     string SystemSound,
     string Directory,
-    string? Warning);
+    string? Warning,
+    RecordingPause Pause);

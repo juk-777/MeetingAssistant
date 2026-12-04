@@ -99,13 +99,7 @@ public sealed class RecordingViewTests
             view.ShowProblem("Новое окно не открылось");
             Settle(window);
 
-            string[] shown =
-            [
-                .. window.GetVisualDescendants()
-                    .OfType<TextBlock>()
-                    .Where(text => text.IsEffectivelyVisible)
-                    .Select(text => text.Text ?? string.Empty),
-            ];
+            string[] shown = ShownTexts(window);
             shown.ShouldContain("предупреждение старта");
             shown.ShouldContain("Новое окно не открылось");
         }
@@ -114,6 +108,53 @@ public sealed class RecordingViewTests
             window.Close();
         }
     });
+
+    [Fact]
+    public Task ShowPaused_SwitchesButtonAndStateBackAndForth() => InWindow((window, view, _) =>
+    {
+        view.ShowPaused(true);
+        Settle(window);
+        string pausedButton = (string)view.Pause.Content!;
+        bool pausedStateShown = ShownTexts(window).Contains("Пауза: звук и экран не пишутся");
+
+        view.ShowPaused(false);
+        Settle(window);
+
+        pausedButton.ShouldBe("Продолжить");
+        pausedStateShown.ShouldBeTrue();
+        view.Pause.Content.ShouldBe("Пауза");
+        ShownTexts(window).ShouldContain("Идёт запись");
+        ShownTexts(window).ShouldNotContain("Пауза: звук и экран не пишутся");
+    });
+
+    [Fact]
+    public Task ShowStopping_WhenPaused_DisablesPauseAndKeepsStoppingState() => InWindow((window, view, _) =>
+    {
+        view.ShowPaused(true);
+
+        view.ShowStopping("Останавливаю запись");
+        Settle(window);
+
+        view.Pause.IsEnabled.ShouldBeFalse();
+        ShownTexts(window).ShouldContain("Останавливаю запись");
+    });
+
+    [Fact]
+    public Task ShowFinished_HidesPause() => InWindow((window, view, _) =>
+    {
+        view.ShowFinished("Строк: 0", null);
+        Settle(window);
+
+        view.Pause.IsEffectivelyVisible.ShouldBeFalse();
+    });
+
+    private static string[] ShownTexts(Window window) =>
+    [
+        .. window.GetVisualDescendants()
+            .OfType<TextBlock>()
+            .Where(text => text.IsEffectivelyVisible)
+            .Select(text => text.Text ?? string.Empty),
+    ];
 
     private static Task InWindow(Action<Window, RecordingView, ScrollViewer> test) => HeadlessUi.Run(() =>
     {
