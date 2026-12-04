@@ -162,7 +162,7 @@ internal sealed class FormView : UserControl
             {
                 Title = "Заметки собеседования: резюме, вакансия",
                 AllowMultiple = true,
-                FileTypeFilter = [new FilePickerFileType("Текст") { Patterns = ["*.md", "*.txt"] }],
+                FileTypeFilter = [new FilePickerFileType("Текст") { Patterns = ["*.md", "*.txt"] }, FilePickerFileTypes.All],
             });
 
             foreach (IStorageFile file in files)

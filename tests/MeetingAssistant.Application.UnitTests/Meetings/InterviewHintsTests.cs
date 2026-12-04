@@ -174,6 +174,25 @@ public sealed class InterviewHintsTests : IDisposable
     }
 
     [Fact]
+    public async Task OnMark_WhileFinishedHintIsJournaled_DoesNotEvaluateSameAnswerAgain()
+    {
+        var journalWrite = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _journal.Before = _ => journalWrite.Task;
+        InterviewHints hints = Hints(InterviewRole.Interviewer);
+        hints.OnUtterance(Others("Структура для поиска"));
+        hints.OnAnswerEnded(1);
+        (await _model.NextCall()).Answer("верно - всё");
+        await WaitUntil(() => _panel.Blocks[0].Text == "верно - всё");
+        await Task.Delay(100, TestContext.Current.CancellationToken);
+
+        hints.OnMark();
+
+        _panel.Blocks[^1].Header.ShouldBe("(оцени: нового ответа кандидата нет)");
+        _model.HasCall.ShouldBeFalse();
+        journalWrite.SetResult();
+    }
+
+    [Fact]
     public async Task Journal_WhenInterruptedEntryIsSlow_StillWritesItBeforeNextAnswer()
     {
         var firstWrite = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);

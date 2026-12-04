@@ -139,21 +139,31 @@ public sealed class ClaudeHintModelTests : IDisposable
         Task<IReadOnlyList<string>> other = ReadAll(model.Stream(Request(), Token));
         await first.CancelAsync();
 
+        var waited = Stopwatch.StartNew();
         await Should.ThrowAsync<OperationCanceledException>(() => cancelled.WaitAsync(Limit, Token));
+        // Оборванный вызов не ждёт конца общего перевода: заглушка wslpath спит ещё больше секунды.
+        waited.Elapsed.ShouldBeLessThan(TimeSpan.FromSeconds(1));
         (await other.WaitAsync(Limit, Token)).ShouldBe(["Пер", "вая\n- тезис"]);
     }
 
     [Fact]
-    public void Notifier_ShowsOnlyWhileMeetingHasNotifyMarker()
+    public async Task Notifier_ShowsOnlyWhileMeetingHasNotifyMarker()
     {
-        var notifier = new HintNotifier(_directory);
-        notifier.Enabled.ShouldBeFalse();
+        Assert.SkipUnless(OperatingSystem.IsLinux(), "notify-send - только Linux.");
+        WriteScript("notify-send", """
+            #!/usr/bin/env bash
+            printf '%s\n' "$@" >> "$(dirname "$0")/notified"
+            """);
+        var notifier = new HintNotifier(_directory, Stub("notify-send"));
+
+        notifier.Notify("без отметки");
+        await Task.Delay(300, Token);
+        File.Exists(Stub("notified")).ShouldBeFalse();
 
         File.WriteAllText(Path.Combine(_directory, HintNotifier.MarkerName), string.Empty);
-        notifier.Enabled.ShouldBeTrue();
-
-        File.Delete(Path.Combine(_directory, HintNotifier.MarkerName));
-        notifier.Enabled.ShouldBeFalse();
+        notifier.Notify("с отметкой");
+        await WaitUntil(() => File.Exists(Stub("notified")) && File.ReadAllText(Stub("notified")).Contains("с отметкой", StringComparison.Ordinal));
+        File.ReadAllText(Stub("notified")).ShouldNotContain("без отметки");
     }
 
     [Fact]

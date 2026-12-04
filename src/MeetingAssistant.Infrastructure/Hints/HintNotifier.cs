@@ -15,8 +15,26 @@ namespace MeetingAssistant.Infrastructure.Hints;
 /// от имени которого Windows показала бы уведомление, у приложения нет. На Linux - <c>notify-send</c>. Нечем показать -
 /// ничего.
 /// </remarks>
-public sealed class HintNotifier(string meetingDirectory) : IHintNotifier
+public sealed class HintNotifier : IHintNotifier
 {
+    private const string NotifySend = "notify-send";
+
+    private readonly string _meetingDirectory;
+    private readonly string _notifySend;
+
+    public HintNotifier(string meetingDirectory)
+        : this(meetingDirectory, NotifySend)
+    {
+    }
+
+    /// <param name="meetingDirectory">Каталог встречи с отметкой <see cref="MarkerName"/>.</param>
+    /// <param name="notifySend">Программа уведомлений Linux: в тестах - заглушка.</param>
+    internal HintNotifier(string meetingDirectory, string notifySend)
+    {
+        _meetingDirectory = meetingDirectory;
+        _notifySend = notifySend;
+    }
+
     /// <summary>
     /// Отметка встречи: уведомления подсказок включены.
     /// </summary>
@@ -24,7 +42,7 @@ public sealed class HintNotifier(string meetingDirectory) : IHintNotifier
 
     public const string TextVariable = "MEETING_NOTIFY_TEXT";
 
-    public bool Enabled => File.Exists(Path.Combine(meetingDirectory, MarkerName));
+    private bool Enabled => File.Exists(Path.Combine(_meetingDirectory, MarkerName));
 
     // Текст - переменной окружения, а не в командной строке: кавычки подсказки не ломают команду.
     public const string WindowsScript = """
@@ -41,7 +59,7 @@ public sealed class HintNotifier(string meetingDirectory) : IHintNotifier
 
     public void Notify(string text)
     {
-        if (!Enabled || Command(text, OperatingSystem.IsWindows()) is not { } start)
+        if (!Enabled || Command(text, OperatingSystem.IsWindows(), _notifySend) is not { } start)
         {
             return;
         }
@@ -59,7 +77,7 @@ public sealed class HintNotifier(string meetingDirectory) : IHintNotifier
     /// <summary>
     /// Команда показа; <see langword="null"/> - ОС без уведомлений.
     /// </summary>
-    public static ProcessStartInfo? Command(string text, bool windows)
+    public static ProcessStartInfo? Command(string text, bool windows, string notifySend = NotifySend)
     {
         string line = text.ReplaceLineEndings(" ");
 
@@ -85,14 +103,14 @@ public sealed class HintNotifier(string meetingDirectory) : IHintNotifier
         string escaped = line.Replace("&", "&amp;", StringComparison.Ordinal)
             .Replace("<", "&lt;", StringComparison.Ordinal)
             .Replace(">", "&gt;", StringComparison.Ordinal);
-        var notifySend = new ProcessStartInfo("notify-send") { UseShellExecute = false };
+        var linux = new ProcessStartInfo(notifySend) { UseShellExecute = false };
 
         // «--»: подсказка, начатая с «-», - текст, а не ключ.
         foreach (string argument in (string[])["--app-name=MeetingAssistant", "--expire-time=25000", "--", "MeetingAssistant", escaped])
         {
-            notifySend.ArgumentList.Add(argument);
+            linux.ArgumentList.Add(argument);
         }
 
-        return notifySend;
+        return linux;
     }
 }
