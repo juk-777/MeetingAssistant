@@ -193,7 +193,7 @@ public sealed class RecordingFormTests
         };
 
         form.Interview("# cv.md\n\nопыт\n\n").ShouldBe(
-            new InterviewSettings(InterviewRole.Interviewer, "Senior .NET", "# cv.md\n\nопыт\n\n", "opus", "sonnet", true));
+            new InterviewSettings(InterviewRole.Interviewer, "Senior .NET", "# cv.md\n\nопыт\n\n", "opus", "sonnet"));
         form.RecordedScreen.ShouldBe(new ScreenArgument(2));
     }
 

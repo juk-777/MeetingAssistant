@@ -9,13 +9,22 @@ namespace MeetingAssistant.Infrastructure.Hints;
 /// склеиваются пробелом, показ длинный (около 25 с), пропущенное остаётся в центре уведомлений.
 /// </summary>
 /// <remarks>
+/// Показывает, только если у встречи включены уведомления - в каталоге встречи есть отметка <c>notify</c>. Отметку
+/// проверяет каждое уведомление, как <c>meeting-notify</c> сессии: её ставят и снимают и по ходу встречи.
 /// В Windows - уведомление от имени PowerShell, как у <c>meeting-notify</c> скилла: своего ярлыка в меню «Пуск»,
 /// от имени которого Windows показала бы уведомление, у приложения нет. На Linux - <c>notify-send</c>. Нечем показать -
 /// ничего.
 /// </remarks>
-public sealed class HintNotifier : IHintNotifier
+public sealed class HintNotifier(string meetingDirectory) : IHintNotifier
 {
+    /// <summary>
+    /// Отметка встречи: уведомления подсказок включены.
+    /// </summary>
+    public const string MarkerName = "notify";
+
     public const string TextVariable = "MEETING_NOTIFY_TEXT";
+
+    public bool Enabled => File.Exists(Path.Combine(meetingDirectory, MarkerName));
 
     // Текст - переменной окружения, а не в командной строке: кавычки подсказки не ломают команду.
     public const string WindowsScript = """
@@ -32,7 +41,7 @@ public sealed class HintNotifier : IHintNotifier
 
     public void Notify(string text)
     {
-        if (Command(text, OperatingSystem.IsWindows()) is not { } start)
+        if (!Enabled || Command(text, OperatingSystem.IsWindows()) is not { } start)
         {
             return;
         }

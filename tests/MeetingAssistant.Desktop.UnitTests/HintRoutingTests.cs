@@ -24,7 +24,7 @@ public sealed class HintRoutingTests : IDisposable
     {
         var model = new RequestModel();
         using var hints = new InterviewHints(
-            new InterviewSettings(InterviewRole.Candidate, string.Empty, string.Empty, "opus", "haiku", false),
+            new InterviewSettings(InterviewRole.Candidate, string.Empty, string.Empty, "opus", "haiku"),
             model,
             new NoPanel(),
             new NoJournal(),

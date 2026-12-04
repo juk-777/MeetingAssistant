@@ -122,9 +122,9 @@ public sealed class InterviewHintsTests : IDisposable
     }
 
     [Fact]
-    public async Task Notify_WhenEnabled_ShowsFirstLineOfHintOnly()
+    public async Task Notify_ShowsFirstLineOfHintOnly()
     {
-        InterviewHints hints = Hints(InterviewRole.Candidate, notify: true);
+        InterviewHints hints = Hints(InterviewRole.Candidate);
         hints.OnUtterance(Others("Расскажите о себе"));
         ModelCall call = await _model.NextCall();
         call.Send("Суть ");
@@ -141,15 +141,54 @@ public sealed class InterviewHintsTests : IDisposable
     }
 
     [Fact]
-    public async Task Notify_WhenDisabled_ShowsNothing()
+    public async Task Notify_WhenInterviewerFirstLineIsNotAssessment_ShowsNothing()
     {
-        InterviewHints hints = Hints(InterviewRole.Candidate);
-        hints.OnUtterance(Others("Расскажите о себе"));
+        InterviewHints hints = Hints(InterviewRole.Interviewer);
+        hints.OnUtterance(Others("Индекс ускоряет поиск"));
+        hints.OnAnswerEnded(1);
 
-        (await _model.NextCall()).Answer("Суть ответа\n- тезис");
+        (await _model.NextCall()).Answer("Похоже, кандидат не закончил\n- вопрос");
         await _journal.Next();
 
         _notifier.Texts.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task Journal_WhenWriteFails_ShowsItAndKeepsJournalingAndMovingAnswerStart()
+    {
+        _journal.Before = call => call == 1 ? Task.FromException(new IOException("файл занят")) : Task.CompletedTask;
+        InterviewHints hints = Hints(InterviewRole.Interviewer);
+        hints.OnUtterance(Others("Первый ответ кандидата"));
+        hints.OnAnswerEnded(1);
+        (await _model.NextCall()).Answer("верно - всё");
+        await WaitUntil(() => _panel.Blocks.Any(block => block.Header.Contains("файл занят", StringComparison.Ordinal)));
+
+        hints.OnUtterance(Others("Второй ответ кандидата"));
+        hints.OnAnswerEnded(2);
+        ModelCall second = await _model.NextCall();
+        second.Request.Prompt.ShouldEndWith("\nОтвет кандидата:\nВторой ответ кандидата\n");
+        second.Answer("неполно - мало");
+
+        (await _journal.Next()).Body.ShouldBe("неполно - мало");
+        await hints.Interrupt().WaitAsync(Limit, TestContext.Current.CancellationToken);
+    }
+
+    [Fact]
+    public async Task Journal_WhenInterruptedEntryIsSlow_StillWritesItBeforeNextAnswer()
+    {
+        var firstWrite = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _journal.Before = call => call == 1 ? firstWrite.Task : Task.CompletedTask;
+        InterviewHints hints = Hints(InterviewRole.Candidate);
+        hints.OnUtterance(Others("Расскажите о проекте"));
+        await _model.NextCall();
+        hints.OnUtterance(Others("А что с базой"));
+        (await _model.NextCall()).Answer("Postgres");
+        await Task.Delay(100, TestContext.Current.CancellationToken);
+
+        firstWrite.SetResult();
+
+        (await _journal.Next()).Reason.ShouldBe("Расскажите о проекте");
+        (await _journal.Next()).Reason.ShouldBe("А что с базой");
     }
 
     [Fact]
@@ -381,14 +420,69 @@ public sealed class InterviewHintsTests : IDisposable
     {
         InterviewHints.ScreenTask("Задача:\n Найти  цикл.\n\nКод:\nclass A {}").ShouldBe("Задача:Найтицикл.");
         InterviewHints.ScreenTask("Код:\nclass A {}").ShouldBeEmpty();
+        InterviewHints.ScreenTask("Задача:\nСпроектировать кэш.\nСхема:\nAPI -> Redis").ShouldBe("Задача:Спроектироватькэш.");
     }
 
-    private static InterviewSettings Settings(InterviewRole role, bool notify = false) =>
-        new(role, string.Empty, string.Empty, "opus", "haiku", notify);
-
-    private InterviewHints Hints(InterviewRole role, bool notify = false)
+    [Fact]
+    public async Task OnStopped_InterviewerReasonsAreIgnored()
     {
-        _hints = new InterviewHints(Settings(role, notify), _model, _panel, _journal, _notifier);
+        InterviewHints hints = Hints(InterviewRole.Interviewer);
+        hints.OnUtterance(Others("Структура для поиска"));
+
+        hints.OnStopped();
+        hints.OnAnswerEnded(1);
+        hints.OnMark();
+        await Task.Delay(100, TestContext.Current.CancellationToken);
+
+        _model.HasCall.ShouldBeFalse();
+        _panel.Blocks.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task OnStopped_DuringDescription_TaskOnScreenGivesNoHint()
+    {
+        InterviewHints hints = Hints(InterviewRole.Candidate);
+        hints.OnScreen(TimeSpan.FromSeconds(1), "a.png");
+        ModelCall description = await _model.NextCall();
+
+        hints.OnStopped();
+        description.Answer("Задача:\nРазвернуть список.");
+        await WaitUntil(() => _panel.Blocks.Count == 1);
+        await Task.Delay(100, TestContext.Current.CancellationToken);
+
+        _model.HasCall.ShouldBeFalse();
+        _panel.Blocks.Single().Header.ShouldBe("▷ экран [00:00:01]: описание обновлено");
+    }
+
+    [Fact]
+    public async Task Interrupt_WhenDescriptionRunning_StopsItAndCompletes()
+    {
+        InterviewHints hints = Hints(InterviewRole.Candidate);
+        hints.OnScreen(TimeSpan.FromSeconds(1), "a.png");
+        await _model.NextCall();
+
+        await hints.Interrupt().WaitAsync(Limit, TestContext.Current.CancellationToken);
+
+        _panel.Blocks.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task Journal_WhenModelErrorIsLong_KeepsFirst200Characters()
+    {
+        InterviewHints hints = Hints(InterviewRole.Candidate);
+        hints.OnUtterance(Others("Расскажите о себе"));
+
+        (await _model.NextCall()).Fail(new string('x', 300));
+
+        (await _journal.Next()).Body.ShouldBe($"(модель не ответила: {new string('x', 200)})");
+    }
+
+    private static InterviewSettings Settings(InterviewRole role) =>
+        new(role, string.Empty, string.Empty, "opus", "haiku");
+
+    private InterviewHints Hints(InterviewRole role)
+    {
+        _hints = new InterviewHints(Settings(role), _model, _panel, _journal, _notifier);
         return _hints;
     }
 

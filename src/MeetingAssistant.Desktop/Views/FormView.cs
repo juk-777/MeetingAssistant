@@ -157,8 +157,13 @@ internal sealed class FormView : UserControl
                 return;
             }
 
-            IReadOnlyList<IStorageFile> files = await top.StorageProvider.OpenFilePickerAsync(
-                new FilePickerOpenOptions { Title = "Заметки собеседования: резюме, вакансия", AllowMultiple = true });
+            // Заметки читаются как текст и уходят в правила модели: PDF или DOCX дали бы ей мусор вместо резюме.
+            IReadOnlyList<IStorageFile> files = await top.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+            {
+                Title = "Заметки собеседования: резюме, вакансия",
+                AllowMultiple = true,
+                FileTypeFilter = [new FilePickerFileType("Текст") { Patterns = ["*.md", "*.txt"] }],
+            });
 
             foreach (IStorageFile file in files)
             {

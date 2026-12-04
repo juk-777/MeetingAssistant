@@ -78,7 +78,7 @@ public interface IInterviewJournal
 public interface IHintNotifier
 {
     /// <summary>
-    /// Показывает уведомление и не ждёт его; нечем показать - ничего не делает.
+    /// Показывает уведомление и не ждёт его; уведомления встречи выключены или нечем показать - ничего не делает.
     /// </summary>
     void Notify(string text);
 }

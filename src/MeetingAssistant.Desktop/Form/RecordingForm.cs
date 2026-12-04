@@ -158,8 +158,7 @@ internal sealed class RecordingForm
             Context.Trim(),
             notes,
             ModelOr(HintModel, WindowSettings.DefaultHintModel),
-            ModelOr(ScreenModel, WindowSettings.DefaultScreenModel),
-            Notify)
+            ModelOr(ScreenModel, WindowSettings.DefaultScreenModel))
         : null;
 
     /// <summary>

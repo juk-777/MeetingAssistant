@@ -8,7 +8,7 @@ namespace MeetingAssistant.Infrastructure.Storage;
 /// Смены экрана в каталоге встречи: снимок в <c>screen/</c>, затем строка в <c>screen.log</c>.
 /// </summary>
 /// <remarks>
-/// Строка пишется после закрытого файла снимка: окно подсказок, увидев строку, читает снимок целиком.
+/// Строка пишется после закрытого файла снимка: читатель, увидев строку, читает снимок целиком.
 /// </remarks>
 internal sealed class ScreenFiles(MeetingDirectory meetingDirectory, TimeProvider timeProvider) : IScreenWriter
 {

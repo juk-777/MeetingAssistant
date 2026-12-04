@@ -27,7 +27,6 @@ public sealed record ClaudeLocation(string? Path, string? WslDistribution);
 public sealed class ClaudeHintModel : IHintModel
 {
     private static readonly UTF8Encoding Utf8WithoutBom = new(encoderShouldEmitUTF8Identifier: false);
-    private const int ErrorLength = 2000;
 
     private readonly Lock _gate = new();
     private readonly ClaudeLocation _location;
@@ -54,9 +53,9 @@ public sealed class ClaudeHintModel : IHintModel
 
         try
         {
-            string rulesArgument = _location.WslDistribution is null
+            string rulesArgument = _location.WslDistribution is not { } distribution
                 ? rules
-                : $"{await WslTemp(cancellationToken)}/{Path.GetFileName(rules)}";
+                : $"{await WslTemp(distribution).WaitAsync(cancellationToken)}/{Path.GetFileName(rules)}";
             using Process process = Start(ClaudeCommand.Build(_location, request, rulesArgument, _wslProgram));
 
             try
@@ -80,8 +79,7 @@ public sealed class ClaudeHintModel : IHintModel
 
                 if (!answered)
                 {
-                    string text = (await error).Trim();
-                    throw new HintModelException(text.Length <= ErrorLength ? text : text[..ErrorLength]);
+                    throw new HintModelException((await error).Trim());
                 }
             }
             finally
@@ -133,37 +131,38 @@ public sealed class ClaudeHintModel : IHintModel
         }
     }
 
-    // Каталог временных файлов в форме WSL - один раз на модель: перевод - ещё один запуск wsl.exe.
-    private Task<string> WslTemp(CancellationToken cancellationToken)
+    // Каталог временных файлов в форме WSL - один раз на модель: перевод - ещё один запуск wsl.exe. Перевод общий для
+    // вызовов, поэтому идёт без токена одного из них: обрыв подсказки, начавшей перевод, не роняет того, кто его ждёт.
+    private Task<string> WslTemp(string distribution)
     {
         lock (_gate)
         {
-            if (_wslTemp is null || _wslTemp.IsFaulted || _wslTemp.IsCanceled)
+            if (_wslTemp is null || _wslTemp.IsFaulted)
             {
-                _wslTemp = TranslateToWsl(Path.GetTempPath().TrimEnd('\\', '/'), cancellationToken);
+                _wslTemp = TranslateToWsl(distribution, Path.GetTempPath().TrimEnd('\\', '/'));
             }
 
             return _wslTemp;
         }
     }
 
-    private async Task<string> TranslateToWsl(string path, CancellationToken cancellationToken)
+    private async Task<string> TranslateToWsl(string distribution, string path)
     {
         var start = new ProcessStartInfo(_wslProgram);
 
-        foreach (string argument in ClaudeCommand.WslPathArguments(_location.WslDistribution!, path))
+        foreach (string argument in ClaudeCommand.WslPathArguments(distribution, path))
         {
             start.ArgumentList.Add(argument);
         }
 
         using Process process = Start(start);
         process.StandardInput.Close();
-        string translated = (await process.StandardOutput.ReadToEndAsync(cancellationToken)).Trim();
-        await process.WaitForExitAsync(cancellationToken);
+        string translated = (await process.StandardOutput.ReadToEndAsync()).Trim();
+        await process.WaitForExitAsync();
 
         return translated.Length > 0
             ? translated
-            : throw new HintModelException($"wslpath не перевёл {path}: {(await process.StandardError.ReadToEndAsync(cancellationToken)).Trim()}");
+            : throw new HintModelException($"wslpath не перевёл {path}: {(await process.StandardError.ReadToEndAsync()).Trim()}");
     }
 }
 

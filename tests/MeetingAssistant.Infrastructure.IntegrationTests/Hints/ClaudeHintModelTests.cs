@@ -44,7 +44,12 @@ public sealed class ClaudeHintModelTests : IDisposable
             WriteScript("wsl", """
                 #!/usr/bin/env bash
                 dir=$(dirname "$0")
-                if [ "$4" = wslpath ]; then printf '%s\n' "$6" > "$dir/translated"; echo /mnt/wsl-temp; exit 0; fi
+                if [ "$4" = wslpath ]; then
+                    [ ! -e "$dir/wslpath-slow" ] || sleep 2
+                    printf '%s\n' "$6" > "$dir/translated"
+                    echo /mnt/wsl-temp
+                    exit 0
+                fi
                 printf '%s\n' "$2" > "$dir/distro"
                 program=$4
                 shift 4
@@ -119,6 +124,36 @@ public sealed class ClaudeHintModelTests : IDisposable
         File.ReadAllText(Stub("translated")).Trim().ShouldBe(Path.GetTempPath().TrimEnd('/'));
         string rulesPath = File.ReadAllLines(Stub("args")).SkipWhile(argument => argument != "--system-prompt-file").ElementAt(1);
         rulesPath.ShouldStartWith("/mnt/wsl-temp/meeting-hint-");
+    }
+
+    [Fact]
+    public async Task Stream_WhenCallThatStartedWslTranslationIsCancelled_OtherCallStillAnswers()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), NotLinux);
+        File.WriteAllText(Stub("wslpath-slow"), string.Empty);
+        var model = new ClaudeHintModel(new ClaudeLocation(Stub("claude"), "Ubuntu"), Stub("wsl"));
+        using var first = CancellationTokenSource.CreateLinkedTokenSource(Token);
+
+        Task<IReadOnlyList<string>> cancelled = ReadAll(model.Stream(Request(), first.Token));
+        await Task.Delay(300, Token);
+        Task<IReadOnlyList<string>> other = ReadAll(model.Stream(Request(), Token));
+        await first.CancelAsync();
+
+        await Should.ThrowAsync<OperationCanceledException>(() => cancelled.WaitAsync(Limit, Token));
+        (await other.WaitAsync(Limit, Token)).ShouldBe(["Пер", "вая\n- тезис"]);
+    }
+
+    [Fact]
+    public void Notifier_ShowsOnlyWhileMeetingHasNotifyMarker()
+    {
+        var notifier = new HintNotifier(_directory);
+        notifier.Enabled.ShouldBeFalse();
+
+        File.WriteAllText(Path.Combine(_directory, HintNotifier.MarkerName), string.Empty);
+        notifier.Enabled.ShouldBeTrue();
+
+        File.Delete(Path.Combine(_directory, HintNotifier.MarkerName));
+        notifier.Enabled.ShouldBeFalse();
     }
 
     [Fact]

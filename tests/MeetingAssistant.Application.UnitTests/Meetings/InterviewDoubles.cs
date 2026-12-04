@@ -125,9 +125,24 @@ internal sealed class RecordingJournal : IInterviewJournal
     private static readonly TimeSpan Limit = TimeSpan.FromSeconds(10);
 
     private readonly Channel<JournalEntry> _entries = Channel.CreateUnbounded<JournalEntry>();
+    private int _calls;
 
-    public Task Append(string stamp, string reason, string body, CancellationToken cancellationToken) =>
-        _entries.Writer.WriteAsync(new JournalEntry(stamp, reason, body), cancellationToken).AsTask();
+    /// <summary>
+    /// Перед записью: номер вызова с 1 - задача, которую запись ждёт (или отказ записи).
+    /// </summary>
+    public Func<int, Task>? Before { get; set; }
+
+    public async Task Append(string stamp, string reason, string body, CancellationToken cancellationToken)
+    {
+        int call = Interlocked.Increment(ref _calls);
+
+        if (Before is { } before)
+        {
+            await before(call);
+        }
+
+        await _entries.Writer.WriteAsync(new JournalEntry(stamp, reason, body), cancellationToken);
+    }
 
     public async Task<JournalEntry> Next() => await _entries.Reader.ReadAsync(TestContext.Current.CancellationToken).AsTask().WaitAsync(Limit);
 }

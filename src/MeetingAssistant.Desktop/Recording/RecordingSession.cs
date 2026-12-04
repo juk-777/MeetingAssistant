@@ -176,6 +176,23 @@ internal sealed class RecordingSession : IDisposable
             warning = $"Уведомления не включились: {exception.Message}";
         }
 
+        InterviewSettings? interview = hintPanel is null ? null : form.Interview(notes);
+
+        // Режим - до отметки session: по ней meeting-start и meeting-next отдают встречу сессии, а та сразу читает режим.
+        if (interview is not null)
+        {
+            try
+            {
+                MeetingMarkers.MarkMode(meetingDirectory, interview.Role);
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                // Подсказки в окне идут и без отметки; сессия только не узнает режим встречи.
+                string problem = $"Сессия не узнает режим собеседования: {exception.Message}";
+                warning = warning is null ? problem : $"{warning}\n{problem}";
+            }
+        }
+
         try
         {
             MeetingMarkers.MarkSession(meetingDirectory, form.Session);
@@ -187,9 +204,9 @@ internal sealed class RecordingSession : IDisposable
             warning = warning is null ? problem : $"{warning}\n{problem}";
         }
 
-        if (form.Interview(notes) is { } interview && hintPanel is not null)
+        if (interview is not null && hintPanel is not null)
         {
-            warning = StartHints(interview, form.Claude, hintPanel, meetingDirectory, warning);
+            StartHints(interview, form.Claude, hintPanel, meetingDirectory);
         }
 
         form.MarkStarted();
@@ -230,28 +247,16 @@ internal sealed class RecordingSession : IDisposable
     }
 
     /// <summary>
-    /// Режим собеседования встречи: отметка для сессии, подсказки по поводам записи, «оцени» из чата у интервьюера.
+    /// Подсказки собеседования по поводам записи и «оцени» из чата у интервьюера.
     /// </summary>
-    /// <returns>Предупреждение старта с отказом отметки режима, если она не записалась.</returns>
-    private string? StartHints(InterviewSettings interview, ClaudeLocation claude, IHintPanel panel, string meetingDirectory, string? warning)
+    private void StartHints(InterviewSettings interview, ClaudeLocation claude, IHintPanel panel, string meetingDirectory)
     {
-        try
-        {
-            MeetingMarkers.MarkMode(meetingDirectory, interview.Role);
-        }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-        {
-            // Подсказки в окне идут и без отметки; сессия только не узнает режим встречи.
-            string problem = $"Сессия не узнает режим собеседования: {exception.Message}";
-            warning = warning is null ? problem : $"{warning}\n{problem}";
-        }
-
         _hints = new InterviewHints(
             interview,
             new ClaudeHintModel(claude),
             panel,
             new InterviewJournalFile(meetingDirectory, interview.Role),
-            new HintNotifier());
+            new HintNotifier(meetingDirectory));
         _host.Services.GetRequiredService<CurrentHints>().Use(_hints, meetingDirectory);
 
         if (interview.Role == InterviewRole.Interviewer)
@@ -259,8 +264,6 @@ internal sealed class RecordingSession : IDisposable
             InterviewHints hints = _hints;
             _ = Task.Run(() => MarksLog.Watch(meetingDirectory, hints.OnMark, MarksLog.Interval, _marks.Token));
         }
-
-        return warning;
     }
 }
 

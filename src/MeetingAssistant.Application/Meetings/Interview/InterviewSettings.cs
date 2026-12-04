@@ -17,11 +17,9 @@ public enum InterviewRole
 /// <param name="Notes">Заметки подряд, каждая под заголовком <c># &lt;имя файла&gt;</c>; пусто - без заметок.</param>
 /// <param name="Model">Модель подсказок.</param>
 /// <param name="ScreenModel">Модель описания экрана.</param>
-/// <param name="Notify">Первая строка подсказки всплывает уведомлением.</param>
 public sealed record InterviewSettings(
     InterviewRole Role,
     string Context,
     string Notes,
     string Model,
-    string ScreenModel,
-    bool Notify);
+    string ScreenModel);

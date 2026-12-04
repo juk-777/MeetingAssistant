@@ -14,14 +14,12 @@ namespace MeetingAssistant.Application.Meetings.Interview;
 /// </remarks>
 public sealed class InterviewHints : IDisposable
 {
-    public const int MinWords = 3;
-    public const int ContextLines = 30;
-    public const string AnswerEndReason = "конец ответа";
-    public const string MarkReason = "оцени";
-    public const string ScreenTaskReason = "задача на экране";
-    public const string Interrupted = " … (прервано)";
-    public const string NoScreenText = "(нет задачи и кода)";
-
+    private const int MinWords = 3;
+    private const int ContextLines = 30;
+    private const string AnswerEndReason = "конец ответа";
+    private const string MarkReason = "оцени";
+    private const string ScreenTaskReason = "задача на экране";
+    private const string Interrupted = " … (прервано)";
     private const int ErrorLength = 200;
     private const string ScreenPrompt = "Снимок экрана встречи.";
 
@@ -278,21 +276,25 @@ public sealed class InterviewHints : IDisposable
         }
 
         bool finished = answer.TryFinish();
+        string body = text.ToString();
+        bool failed = failure is not null || body.Length == 0;
 
-        // Журнал - в порядке поводов: оборванная прошлая подсказка записывается раньше этой.
-        await previous;
+        // Начало следующего ответа сдвигается сразу, а не после журнала: «оцени» в это время не должно получить
+        // уже оценённые строки.
+        if (finished && !failed && answer.Upto is { } upto)
+        {
+            lock (_gate)
+            {
+                _answerFrom = Math.Max(_answerFrom, upto);
+            }
+        }
 
         if (!finished)
         {
             answer.Block.Append(Interrupted);
-            await _journal.Append(answer.Stamp, answer.Reason, text + Interrupted, CancellationToken.None);
-            return;
+            body += Interrupted;
         }
-
-        string body = text.ToString();
-        bool failed = failure is not null || body.Length == 0;
-
-        if (failed)
+        else if (failed)
         {
             body = $"(модель не ответила: {Shorten(failure ?? string.Empty)})";
             answer.Block.Append(body);
@@ -310,14 +312,24 @@ public sealed class InterviewHints : IDisposable
             }
         }
 
-        await _journal.Append(answer.Stamp, answer.Reason, body, CancellationToken.None);
+        // Журнал - в порядке поводов: оборванная прошлая подсказка записывается раньше этой. Ждём её конца, а не
+        // успеха: её отказ - её строка в панели.
+        await Task.WhenAny(previous);
+        await WriteJournal(answer, body);
+    }
 
-        if (!failed && answer.Upto is { } upto)
+    // Отказ журнала (файл занят, диск) - строкой в панели: подсказки идут дальше, следующая запись пробует снова.
+    private async Task WriteJournal(Answer answer, string body)
+    {
+        try
         {
-            lock (_gate)
-            {
-                _answerFrom = Math.Max(_answerFrom, upto);
-            }
+            await _journal.Append(answer.Stamp, answer.Reason, body, CancellationToken.None);
+        }
+#pragma warning disable CA1031 // граница записи журнала: отказ не останавливает подсказки и закрытие окна
+        catch (Exception exception)
+#pragma warning restore CA1031
+        {
+            _ = _panel.Open($"(журнал подсказок не записался: {Shorten(exception.Message)})");
         }
     }
 
@@ -435,9 +447,11 @@ public sealed class InterviewHints : IDisposable
         && (_settings.Role != InterviewRole.Interviewer
             || InterviewerHintStarts.Any(start => firstLine.StartsWith(start, StringComparison.Ordinal)));
 
+    // Включены ли уведомления у встречи, решает уведомитель: переключатель окна - отметка в каталоге встречи, её можно
+    // поставить и снять по ходу встречи.
     private void Notify(string firstLine)
     {
-        if (_settings.Notify && IsHint(firstLine))
+        if (IsHint(firstLine))
         {
             _notifier.Notify(firstLine);
         }

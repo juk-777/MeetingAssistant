@@ -46,7 +46,7 @@ internal static class MeetingFileFormat
 {
     public const string EndOfRecording = "конец записи";
 
-    // Не повод пробуждения сессии: его читает окно подсказок интервьюеру, и с другими поводами он не сочетается.
+    // Не повод пробуждения сессии: с другими поводами он не сочетается, `meeting-watch` его строку пропускает.
     public const string AnswerEndReason = "конец ответа";
 
     public static string Transcript(Utterance utterance) =>

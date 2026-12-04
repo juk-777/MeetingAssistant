@@ -397,8 +397,11 @@ internal sealed class RecordingWindow : Window
         {
             // Журнал оборванной подсказки не записался за срок: окно закрывается без него.
         }
-
-        Close();
+        finally
+        {
+            // Окно закрывается при любом исходе обрыва: иначе его пришлось бы закрывать второй раз.
+            Close();
+        }
     }
 
     private static string Describe(Error error) => $"{error.Code}: {error.Description}";
