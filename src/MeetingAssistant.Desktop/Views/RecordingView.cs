@@ -8,10 +8,16 @@ using MeetingAssistant.Desktop.Recording;
 namespace MeetingAssistant.Desktop.Views;
 
 /// <summary>
-/// Ход записи: время, уровни каналов, последние строки, «Остановить запись»; после конца — итог и «Новая встреча».
+/// Ход записи: время, уровни каналов, последние строки, «Пауза» и «Остановить запись»; после конца - итог и «Новая
+/// встреча».
 /// </summary>
 internal sealed class RecordingView : UserControl
 {
+    private const string RecordingState = "Идёт запись";
+    private const string PausedState = "Пауза: звук и экран не пишутся";
+    private const string PauseText = "Пауза";
+    private const string ResumeText = "Продолжить";
+
     private readonly TextBlock _state = new() { Foreground = Ui.Text, FontSize = 13 };
     private readonly Ellipse _dot = Ui.Dot(Ui.Red);
     private readonly TextBlock _elapsed = new() { FontSize = 20, FontWeight = FontWeight.SemiBold, Foreground = Ui.Text, Text = "00:00:00" };
@@ -28,7 +34,12 @@ internal sealed class RecordingView : UserControl
 
     public RecordingView(string directory, string microphone, string systemSound, string? warning, Control themeButton)
     {
-        _state.Text = "Идёт запись";
+        _state.Text = RecordingState;
+        Pause = Ui.SecondaryButton(PauseText);
+        Pause.Margin = default;
+        Pause.Height = 44;
+        Pause.HorizontalAlignment = HorizontalAlignment.Stretch;
+        Pause.HorizontalContentAlignment = HorizontalAlignment.Center;
         Stop = Ui.PrimaryButton("Остановить запись", danger: true);
         Next = Ui.PrimaryButton("Новая встреча");
         Next.IsVisible = false;
@@ -67,6 +78,7 @@ internal sealed class RecordingView : UserControl
 
         var top = new StackPanel { Spacing = 12, Children = { Ui.Header("Запись встречи", Ui.Pill(_state, _dot), themeButton), levels } };
         DockPanel.SetDock(top, Dock.Top);
+        _bottom.Children.Add(Pause);
         _bottom.Children.Add(Stop);
         _bottom.Children.Add(Next);
         _bottom.Children.Add(_note);
@@ -84,6 +96,8 @@ internal sealed class RecordingView : UserControl
             Children = { top, _bottom, transcript },
         };
     }
+
+    public Button Pause { get; }
 
     public Button Stop { get; }
 
@@ -121,10 +135,22 @@ internal sealed class RecordingView : UserControl
     }
 
     /// <summary>
-    /// Остановка идёт: последние фразы дописываются.
+    /// Пауза включена или снята: кнопка зовёт к обратному, строка состояния говорит, что пишется.
+    /// </summary>
+    public void ShowPaused(bool paused)
+    {
+        Pause.Content = paused ? ResumeText : PauseText;
+        _state.Text = paused ? PausedState : RecordingState;
+        _dot.Fill = paused ? Ui.Amber : Ui.Red;
+    }
+
+    /// <summary>
+    /// Остановка идёт: последние фразы дописываются. Кнопка паузы выключается вместе с остановкой: нажатая во время
+    /// остановки, она затёрла бы строку остановки.
     /// </summary>
     public void ShowStopping(string text)
     {
+        Pause.IsEnabled = false;
         Stop.IsEnabled = false;
         _state.Text = text;
         _dot.Fill = Ui.Amber;
@@ -135,6 +161,7 @@ internal sealed class RecordingView : UserControl
     /// </summary>
     public void ShowFinished(string summary, string? failure)
     {
+        Pause.IsVisible = false;
         Stop.IsVisible = false;
         _state.Text = failure is null ? "Запись закончилась" : "Запись прервана";
         _dot.Fill = failure is null ? Ui.Green : Ui.Red;
