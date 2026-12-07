@@ -26,7 +26,6 @@ internal sealed class RecordingView : UserControl
     private readonly TextBlock _count = Ui.Caption("Фраз пока нет");
     private readonly StackPanel _lines = new() { Spacing = 6 };
     private readonly ScrollViewer _transcript = new();
-    private int _shownUtterances = -1;
     private readonly StackPanel _bottom = new() { Spacing = 12, Margin = new Thickness(0, 12, 0, 0) };
     private readonly TextBlock _note = Ui.Caption(string.Empty);
     private readonly TextBlock _problem = Ui.Caption(string.Empty, Ui.Red);
@@ -115,16 +114,9 @@ internal sealed class RecordingView : UserControl
         _others.Value = Ui.MeterValue(snapshot.OthersPeak);
         _count.Text = snapshot.Utterances == 0 ? "Фраз пока нет" : $"Распознано фраз: {snapshot.Utterances}";
 
-        // Строки пересобираются только с новой фразой: пересборка каждый тик сбивала бы прокрутку человека.
-        if (snapshot.Utterances == _shownUtterances)
-        {
-            return;
-        }
-
-        _shownUtterances = snapshot.Utterances;
-        _lines.Children.Clear();
-
-        foreach (string line in snapshot.Lines)
+        // Окно держит весь транскрипт встречи: новые строки дописываются в конец, прежние не трогаются, чтобы
+        // прокрутка человека к началу встречи не сбивалась.
+        foreach (string line in snapshot.NewLines)
         {
             _lines.Children.Add(Line(line));
         }
