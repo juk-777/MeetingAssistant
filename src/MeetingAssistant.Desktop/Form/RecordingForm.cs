@@ -187,6 +187,7 @@ internal sealed class RecordingForm
 
     // Модель не из списка формы (запомненная старым окном, из ключа окна) claude не понял бы: ошибка вылезла бы только
     // строкой в панели на каждой подсказке, уже на собеседовании.
-    private static string KnownModel(string model, string fallback) =>
-        WindowSettings.Models.Contains(model.Trim()) ? model.Trim() : fallback;
+    // null - поле window.json, стёртое руками: System.Text.Json кладёт его и в ненулевое свойство.
+    private static string KnownModel(string? model, string fallback) =>
+        model?.Trim() is { } trimmed && WindowSettings.Models.Contains(trimmed) ? trimmed : fallback;
 }

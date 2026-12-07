@@ -113,6 +113,8 @@ internal sealed class RecordingWindow : Window
             Screens.ScreenCount,
             OperatingSystem.IsWindows());
         _formView.Changed += (_, _) => Refresh();
+        // Поля собеседования растят окно вниз: низ с кнопкой старта не должен уйти под панель задач.
+        _formView.ModeList.SelectionChanged += (_, _) => PlaceAfterLayout(center: false);
         _formView.Start.Click += async (_, _) => await Guarded(Start);
         _formView.SetStatus("Загрузка модели распознавания…", Ui.Muted);
         Content = _formView;
@@ -206,11 +208,11 @@ internal sealed class RecordingWindow : Window
 
     private void Refresh() => _formView?.SetCanStart(_form?.CanStart == true && _session?.DevicesHeld != true);
 
-    // Окно открыли не из WSL, и claude там ещё не запоминался: ищется рядом с загрузкой модели, не задерживая её.
+    // claude в WSL не передан ключом окна и не запомнен: ищется рядом с загрузкой модели, не задерживая её.
     private static async Task FindWslClaude(FormView view)
     {
         view.SearchingWsl();
-        view.ShowWsl(await WslClaudeLookup.Find(CancellationToken.None));
+        view.ShowWsl(await WslClaudeLookup.Find());
     }
 
     private async Task Start()

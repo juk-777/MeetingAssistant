@@ -59,13 +59,18 @@ public sealed class FormViewTests
     {
         RecordingForm form = Form(new WindowArguments("встреча", null, null));
         var view = new FormView(form, null, null, new Button(), windows: true);
-        view.ClaudePlaces.ShouldBe([ClaudePlace.Os]);
+        ComboBox claude = ClaudeList(view);
+        claude.IsEnabled.ShouldBeFalse();
 
         view.ShowWsl(Result.Success(new ClaudeLocation("/home/u/.local/bin/claude", "Ubuntu")));
 
-        view.ClaudePlaces.ShouldBe([ClaudePlace.Os, ClaudePlace.Wsl]);
-        form.ClaudeWsl.ShouldBe(new WslClaude("Ubuntu", "/home/u/.local/bin/claude"));
-        form.ClaudePlace.ShouldBe(ClaudePlace.Os);
+        claude.ItemsSource!.Cast<string>().ShouldBe(["Windows", "WSL (Ubuntu)"]);
+        claude.IsEnabled.ShouldBeTrue();
+        (claude.SelectedIndex, form.ClaudePlace).ShouldBe((0, ClaudePlace.Os));
+
+        claude.SelectedIndex = 1;
+
+        form.Claude.ShouldBe(new ClaudeLocation("/home/u/.local/bin/claude", "Ubuntu"));
     });
 
     [Fact]
@@ -77,7 +82,7 @@ public sealed class FormViewTests
 
         view.ShowWsl(Result.Failure<ClaudeLocation>(new Error(WslClaudeLookup.NotFoundCode, "в Ubuntu нет claude в PATH.")));
 
-        view.ClaudePlaces.ShouldBe([ClaudePlace.Os]);
+        ClaudeList(view).ItemsSource!.Cast<string>().ShouldBe(["Windows"]);
         form.ClaudeWsl.ShouldBeNull();
         view.InterviewFields.GetLogicalDescendants()
             .OfType<TextBlock>()
@@ -85,6 +90,11 @@ public sealed class FormViewTests
             .Select(text => text.Text)
             .ShouldContain("claude в WSL не найден: в Ubuntu нет claude в PATH.");
     });
+
+    private static ComboBox ClaudeList(FormView view) =>
+        view.InterviewFields.GetLogicalDescendants()
+            .OfType<ComboBox>()
+            .Single(list => list.ItemsSource is IEnumerable<string> items && items.Contains("Windows"));
 
     private static RecordingForm Form(WindowArguments arguments) =>
         new(arguments, WindowSettings.Defaults, new AudioDeviceList([], []));

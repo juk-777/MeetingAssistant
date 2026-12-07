@@ -166,6 +166,15 @@ public sealed class RecordingFormTests
     }
 
     [Fact]
+    public void Constructor_WhenRememberedModelErasedToNull_TakesDefault()
+    {
+        // Так window.json с "hintModel": null читает System.Text.Json.
+        var form = new RecordingForm(NoArguments, WindowSettings.Defaults with { HintModel = null! }, Devices);
+
+        form.HintModel.ShouldBe("opus");
+    }
+
+    [Fact]
     public void FoundWsl_FillsOnlyUnknownWsl()
     {
         var unknown = new RecordingForm(NoArguments, WindowSettings.Defaults, Devices);

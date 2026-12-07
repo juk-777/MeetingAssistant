@@ -26,11 +26,12 @@ public sealed class WslClaudeLookupTests : IDisposable
             printf '%s\n' "$@" > "$dir/args"
             printf '%s\n' "$WSL_UTF8" > "$dir/utf8"
             case $(cat "$dir/mode") in
-                found) echo "привет из профиля"; printf '\nUbuntu\n/home/u/.local/bin/claude\n' ;;
+                found) echo "привет из профиля"; printf '\nmeeting-wsl-claude\nUbuntu\n/home/u/.local/bin/claude\n' ;;
                 profile) export HOME="$dir/home" WSL_DISTRO_NAME=Ubuntu; shift; exec "$@" ;;
-                none) printf '\nUbuntu\n\n' ;;
-                relative) printf '\nUbuntu\nbin/claude\n' ;;
-                broken) echo "Нет установленных дистрибутивов." >&2; exit 1 ;;
+                none) printf '\nmeeting-wsl-claude\nUbuntu\n\n' ;;
+                relative) printf '\nmeeting-wsl-claude\nUbuntu\nbin/claude\n' ;;
+                windows) printf '\nmeeting-wsl-claude\nUbuntu\n/mnt/c/Users/u/AppData/Roaming/npm/claude\n' ;;
+                broken) printf 'Отсутствует распределение с указанным именем.\nКод ошибки: Wsl/Service/WSL_E_DISTRO_NOT_FOUND\n'; exit 255 ;;
                 hang) echo $$ > "$dir/pid"; exec sleep 30 ;;
             esac
             """.ReplaceLineEndings("\n") + "\n", new UTF8Encoding(false));
@@ -91,7 +92,17 @@ public sealed class WslClaudeLookupTests : IDisposable
     {
         Assert.SkipWhen(OperatingSystem.IsWindows(), NotLinux);
 
-        (await Find("broken", Limit)).Error.Description.ShouldBe("Нет установленных дистрибутивов.");
+        (await Find("broken", Limit)).Error.Description.ShouldBe(
+            "Отсутствует распределение с указанным именем.\nКод ошибки: Wsl/Service/WSL_E_DISTRO_NOT_FOUND");
+    }
+
+    [Fact]
+    public async Task Find_WhenOnlyWindowsClaudeInPath_FailsInsteadOfOfferingIt()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), NotLinux);
+
+        (await Find("windows", Limit)).Error.Description.ShouldBe(
+            "в Ubuntu нашёлся только claude Windows (/mnt/c/Users/u/AppData/Roaming/npm/claude), внутри WSL он не запустится.");
     }
 
     [Fact]

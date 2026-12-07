@@ -121,17 +121,12 @@ internal sealed class FormView : UserControl
     public StackPanel InterviewFields { get; } = new() { Spacing = 8 };
 
     /// <summary>
-    /// Где запускать <c>claude</c> (Windows): Windows и, когда известен, WSL.
-    /// </summary>
-    public IReadOnlyList<ClaudePlace> ClaudePlaces => _claudePlaces;
-
-    /// <summary>
     /// Поиск <c>claude</c> в WSL идёт: выбор ждёт его.
     /// </summary>
     public void SearchingWsl() => ShowClaudeNote("Ищу claude в WSL…");
 
     /// <summary>
-    /// Поиск <c>claude</c> в WSL кончился: найденный становится выбором, отказ - строкой под выбором.
+    /// Поиск <c>claude</c> в WSL кончился: найденный - пунктом списка, сам не выбирается; отказ - строкой под списком.
     /// </summary>
     public void ShowWsl(Result<ClaudeLocation> found)
     {

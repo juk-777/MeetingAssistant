@@ -10,20 +10,23 @@ namespace MeetingAssistant.Infrastructure.Hints;
 /// </summary>
 /// <remarks>
 /// Путь ищет интерактивный bash со входом: <c>wsl.exe -e</c> профиля не читает, а каталог <c>claude</c> в <c>PATH</c>
-/// обычно добавляет профиль. Профиль может печатать своё, поэтому ответ - две последние строки. Ищется файл
+/// обычно добавляет профиль. Профиль может печатать своё, поэтому ответ идёт за строкой-меткой; свои отказы
+/// (нет дистрибутива, WSL выключен) <c>wsl.exe</c> пишет в тот же поток вывода, без метки. Ищется файл
 /// (<c>type -P</c>), а не функция или псевдоним профиля с тем же именем: окно запускает <c>claude</c> через
-/// <c>wsl.exe -e</c> по пути, мимо профиля.
+/// <c>wsl.exe -e</c> по пути, мимо профиля. Файл на дисках Windows (<c>/mnt/…</c>, из <c>PATH</c> Windows) - это
+/// <c>claude</c> самой Windows, внутри WSL он не запустится.
 /// </remarks>
 public static class WslClaudeLookup
 {
     public const string NotFoundCode = "Claude.WslNotFound";
 
-    private const string Script = """printf '\n%s\n%s\n' "$WSL_DISTRO_NAME" "$(type -P claude)" """;
+    private const string Marker = "meeting-wsl-claude";
+
+    private const string Script = $"""printf '\n%s\n%s\n%s\n' {Marker} "$WSL_DISTRO_NAME" "$(type -P claude)" """;
 
     private static readonly TimeSpan Limit = TimeSpan.FromSeconds(20);
 
-    public static Task<Result<ClaudeLocation>> Find(CancellationToken cancellationToken) =>
-        Find(ClaudeCommand.WslProgram, Limit, cancellationToken);
+    public static Task<Result<ClaudeLocation>> Find() => Find(ClaudeCommand.WslProgram, Limit, CancellationToken.None);
 
     /// <param name="wslProgram">Программа WSL: в тестах - заглушка вместо <c>wsl.exe</c>.</param>
     /// <param name="limit">Сколько ждать ответа WSL.</param>
@@ -82,15 +85,21 @@ public static class WslClaudeLookup
 
     private static Result<ClaudeLocation> Parse(string output, string error)
     {
-        // Срезается только перевод строки за путём: пустой путь (claude нет) - тоже строка ответа.
-        string answer = output.Replace("\r", string.Empty, StringComparison.Ordinal);
-        string[] lines = (answer.EndsWith('\n') ? answer[..^1] : answer).Split('\n');
-        string distribution = lines.Length >= 2 ? lines[^2].Trim() : string.Empty;
-        string path = lines[^1].Trim();
+        string[] lines = output.Replace("\r", string.Empty, StringComparison.Ordinal).Split('\n');
+        int marker = Array.LastIndexOf(lines, Marker);
 
-        if (distribution.Length == 0)
+        if (marker < 0 || marker + 2 >= lines.Length)
         {
-            return NotFound(error.Trim().Length > 0 ? error.Trim() : "WSL не назвал дистрибутив.");
+            string reason = $"{output.Trim()}\n{error.Trim()}".Trim();
+            return NotFound(reason.Length > 0 ? reason : "WSL не ответил ничего.");
+        }
+
+        string distribution = lines[marker + 1].Trim();
+        string path = lines[marker + 2].Trim();
+
+        if (path.StartsWith("/mnt/", StringComparison.Ordinal))
+        {
+            return NotFound($"в {distribution} нашёлся только claude Windows ({path}), внутри WSL он не запустится.");
         }
 
         return path.StartsWith('/')
@@ -104,9 +113,9 @@ public static class WslClaudeLookup
         {
             process.Kill(entireProcessTree: true);
         }
-        catch (InvalidOperationException)
+        catch (Exception exception) when (exception is InvalidOperationException or Win32Exception)
         {
-            // Процесс уже вышел.
+            // Процесс уже вышел или не даётся: поиск всё равно кончается отказом по сроку.
         }
     }
 
