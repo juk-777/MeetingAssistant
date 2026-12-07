@@ -7,6 +7,7 @@ using MeetingAssistant.Desktop.Form;
 using MeetingAssistant.Desktop.Recording;
 using MeetingAssistant.Desktop.Views;
 using MeetingAssistant.Infrastructure.Audio;
+using MeetingAssistant.Infrastructure.Hints;
 using MeetingAssistant.SharedKernel;
 
 namespace MeetingAssistant.Desktop;
@@ -109,12 +110,20 @@ internal sealed class RecordingWindow : Window
             devices.IsFailure ? Describe(devices.Error) : null,
             _argumentsError,
             Ui.ThemeButton(SwitchTheme),
-            Screens.ScreenCount);
+            Screens.ScreenCount,
+            OperatingSystem.IsWindows());
         _formView.Changed += (_, _) => Refresh();
+        // Поля собеседования растят окно вниз: окно сдвигается обратно в рабочую область экрана, если помещается.
+        _formView.ModeList.SelectionChanged += (_, _) => PlaceAfterLayout(center: false);
         _formView.Start.Click += async (_, _) => await Guarded(Start);
         _formView.SetStatus("Загрузка модели распознавания…", Ui.Muted);
         Content = _formView;
         PlaceAfterLayout(center: true);
+
+        if (OperatingSystem.IsWindows() && _form.ClaudeWsl is null)
+        {
+            _ = FindWslClaude(_formView);
+        }
 
         try
         {
@@ -198,6 +207,13 @@ internal sealed class RecordingWindow : Window
     }
 
     private void Refresh() => _formView?.SetCanStart(_form?.CanStart == true && _session?.DevicesHeld != true);
+
+    // claude в WSL не передан ключом окна и не запомнен: ищется рядом с загрузкой модели, не задерживая её.
+    private static async Task FindWslClaude(FormView view)
+    {
+        view.SearchingWsl();
+        view.ShowWsl(await WslClaudeLookup.Find());
+    }
 
     private async Task Start()
     {

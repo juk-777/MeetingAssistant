@@ -7,6 +7,8 @@ using Avalonia.Media;
 using Avalonia.Platform.Storage;
 using MeetingAssistant.Application.Meetings.Interview;
 using MeetingAssistant.Desktop.Form;
+using MeetingAssistant.Infrastructure.Hints;
+using MeetingAssistant.SharedKernel;
 
 namespace MeetingAssistant.Desktop.Views;
 
@@ -18,14 +20,20 @@ internal sealed class FormView : UserControl
     private readonly TextBlock _status = new() { Foreground = Ui.Text, FontSize = 13 };
     private readonly Ellipse _dot = Ui.Dot(Ui.Muted);
     private readonly TextBlock _problem = Ui.Caption(string.Empty, Ui.Red);
+    private readonly RecordingForm _form;
+    private readonly ComboBox _claude = new() { Width = 180 };
+    private readonly TextBlock _claudeNote = Ui.Caption(string.Empty);
+    private List<ClaudePlace> _claudePlaces = [];
 
     /// <param name="form">Состояние формы.</param>
     /// <param name="devicesError">Отказ списка устройств; <see langword="null"/> - список есть.</param>
     /// <param name="argumentsError">Отказ разбора аргументов окна.</param>
     /// <param name="themeButton">Переключатель темы в шапке.</param>
     /// <param name="monitors">Число мониторов для выбора снимаемого (Windows).</param>
-    public FormView(RecordingForm form, string? devicesError, string? argumentsError, Control themeButton, int monitors = 1)
+    /// <param name="windows">Окно в Windows: выбор монитора и места <c>claude</c>.</param>
+    public FormView(RecordingForm form, string? devicesError, string? argumentsError, Control themeButton, int monitors = 1, bool windows = false)
     {
+        _form = form;
         Start = Ui.PrimaryButton("Начать запись");
         Start.IsEnabled = false;
 
@@ -88,7 +96,7 @@ internal sealed class FormView : UserControl
 
         body.Children.Add(meeting);
         body.Children.Add(sound);
-        body.Children.Add(InterviewCard(form, monitors, OperatingSystem.IsWindows()));
+        body.Children.Add(InterviewCard(form, monitors, windows));
         body.Children.Add(Start);
         body.Children.Add(_problem);
         _problem.IsVisible = false;
@@ -108,9 +116,30 @@ internal sealed class FormView : UserControl
     public ComboBox ModeList { get; } = new() { HorizontalAlignment = HorizontalAlignment.Stretch };
 
     /// <summary>
-    /// Поля режима собеседования: доступны только при нём.
+    /// Поля режима собеседования: видны только при нём.
     /// </summary>
     public StackPanel InterviewFields { get; } = new() { Spacing = 8 };
+
+    /// <summary>
+    /// Поиск <c>claude</c> в WSL идёт: выбор ждёт его.
+    /// </summary>
+    public void SearchingWsl() => ShowClaudeNote("Ищу claude в WSL…");
+
+    /// <summary>
+    /// Поиск <c>claude</c> в WSL кончился: найденный - пунктом списка, сам не выбирается; отказ - строкой под списком.
+    /// </summary>
+    public void ShowWsl(Result<ClaudeLocation> found)
+    {
+        if (found.IsSuccess && found.Value is { Path: { } path, WslDistribution: { } distribution })
+        {
+            _form.FoundWsl(new WslClaude(distribution, path));
+            FillClaude();
+            ShowClaudeNote(string.Empty);
+            return;
+        }
+
+        ShowClaudeNote($"claude в WSL не найден: {found.Error.Description}");
+    }
 
     /// <summary>
     /// Состояние в плашке шапки: загрузка, готово, отказ.
@@ -142,7 +171,7 @@ internal sealed class FormView : UserControl
         ModeList.SelectionChanged += (_, _) =>
         {
             form.Mode = Modes[Math.Max(0, ModeList.SelectedIndex)].Role;
-            InterviewFields.IsEnabled = form.InterviewEnabled;
+            InterviewFields.IsVisible = form.InterviewEnabled;
         };
 
         var context = new TextBox { Text = form.Context, PlaceholderText = "Контекст: вакансия, уровень - необязательно" };
@@ -178,25 +207,44 @@ internal sealed class FormView : UserControl
         };
         ShowNotes(form, notes);
 
-        var hintModel = new TextBox { Text = form.HintModel, Width = 140 };
-        hintModel.TextChanged += (_, _) => form.HintModel = hintModel.Text ?? string.Empty;
-        var screenModel = new TextBox { Text = form.ScreenModel, Width = 140 };
-        screenModel.TextChanged += (_, _) => form.ScreenModel = screenModel.Text ?? string.Empty;
-
         InterviewFields.Children.Add(context);
         InterviewFields.Children.Add(notes);
         InterviewFields.Children.Add(addNotes);
-        InterviewFields.Children.Add(Ui.Row(Ui.FieldLabel("Модель подсказок"), hintModel));
-        InterviewFields.Children.Add(Ui.Row(Ui.FieldLabel("Модель описания экрана"), screenModel));
+        InterviewFields.Children.Add(Ui.Row(Ui.FieldLabel("Модель подсказок"), ModelChoice(form.HintModel, model => form.HintModel = model)));
+        InterviewFields.Children.Add(Ui.Row(Ui.FieldLabel("Модель описания экрана"), ModelChoice(form.ScreenModel, model => form.ScreenModel = model)));
         InterviewFields.Children.Add(ScreenChoice(form, monitors, windows));
 
         if (windows)
         {
-            InterviewFields.Children.Add(ClaudeChoice(form));
+            _claude.SelectionChanged += (_, _) =>
+            {
+                if (_claude.SelectedIndex >= 0)
+                {
+                    form.ClaudePlace = _claudePlaces[_claude.SelectedIndex];
+                }
+            };
+            FillClaude();
+            _claudeNote.IsVisible = false;
+            InterviewFields.Children.Add(Ui.Row(Ui.FieldLabel("Подсказки зовут claude"), _claude));
+            InterviewFields.Children.Add(_claudeNote);
         }
 
-        InterviewFields.IsEnabled = form.InterviewEnabled;
+        InterviewFields.IsVisible = form.InterviewEnabled;
         return Ui.Card("Режим", ModeList, InterviewFields);
+    }
+
+    private static ComboBox ModelChoice(string selected, Action<string> choose)
+    {
+        var list = new ComboBox { ItemsSource = WindowSettings.Models, SelectedItem = selected, Width = 140 };
+        list.SelectionChanged += (_, _) =>
+        {
+            if (list.SelectedItem is string model)
+            {
+                choose(model);
+            }
+        };
+
+        return list;
     }
 
     private static readonly (string Label, InterviewRole? Role)[] Modes =
@@ -263,24 +311,28 @@ internal sealed class FormView : UserControl
     /// <summary>
     /// Где запускать <c>claude</c> в Windows: WSL можно выбрать, только если известны дистрибутив и путь.
     /// </summary>
-    private static DockPanel ClaudeChoice(RecordingForm form)
+    private void FillClaude()
     {
-        List<(string Label, ClaudePlace Place)> places = [("Windows", ClaudePlace.Os)];
+        // Замена списка сбрасывает выбор: место формы берётся до неё.
+        ClaudePlace chosen = _form.ClaudePlace;
+        List<string> labels = ["Windows"];
+        _claudePlaces = [ClaudePlace.Os];
 
-        if (form.ClaudeWsl is { } wsl)
+        if (_form.ClaudeWsl is { } wsl)
         {
-            places.Add(($"WSL ({wsl.Distribution})", ClaudePlace.Wsl));
+            labels.Add($"WSL ({wsl.Distribution})");
+            _claudePlaces.Add(ClaudePlace.Wsl);
         }
 
-        var list = new ComboBox
-        {
-            ItemsSource = places.Select(place => place.Label).ToList(),
-            SelectedIndex = places.FindIndex(place => place.Place == form.ClaudePlace),
-            IsEnabled = places.Count > 1,
-        };
-        list.SelectionChanged += (_, _) => form.ClaudePlace = places[Math.Max(0, list.SelectedIndex)].Place;
+        _claude.ItemsSource = labels;
+        _claude.SelectedIndex = _claudePlaces.IndexOf(chosen);
+        _claude.IsEnabled = _claudePlaces.Count > 1;
+    }
 
-        return Ui.Row(Ui.FieldLabel("Подсказки зовут claude"), list);
+    private void ShowClaudeNote(string text)
+    {
+        _claudeNote.Text = text;
+        _claudeNote.IsVisible = text.Length > 0;
     }
 
     private static StackPanel Channel(string title, Geometry icon, ChannelSelection selection, Action<DeviceOption> choose)

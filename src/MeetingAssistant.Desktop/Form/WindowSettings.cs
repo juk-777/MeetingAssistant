@@ -17,6 +17,11 @@ internal sealed record WindowSettings(RememberedDevice? Microphone, RememberedDe
     public const string DefaultHintModel = "opus";
     public const string DefaultScreenModel = "haiku";
 
+    /// <summary>
+    /// Модели на выбор в форме - псевдонимы последних моделей, которые понимает <c>claude --model</c>.
+    /// </summary>
+    public static readonly IReadOnlyList<string> Models = ["fable", "opus", "sonnet", "haiku"];
+
     public static readonly WindowSettings Defaults = new(null, null, false);
 
     public string HintModel { get; init; } = DefaultHintModel;
