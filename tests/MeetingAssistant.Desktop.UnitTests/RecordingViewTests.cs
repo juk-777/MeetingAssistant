@@ -15,22 +15,34 @@ public sealed class RecordingViewTests
     [Fact]
     public Task Update_FromStart_KeepsNewestInView() => InWindow((window, view, transcript) =>
     {
-        Show(window, view, 10);
+        Show(window, view, 1, 10);
 
         transcript.Offset.Y.ShouldBeGreaterThan(0);
         transcript.Offset.Y.ShouldBe(MaxOffset(transcript), 1);
+    });
+
+    [Fact]
+    public Task Update_KeepsWholeTranscriptToScrollBack() => InWindow((window, view, transcript) =>
+    {
+        Show(window, view, 1, 30);
+
+        Show(window, view, 31, 31);
+
+        ((StackPanel)transcript.Content!).Children.Count.ShouldBe(31);
+        ScrollTo(window, transcript, 0);
+        transcript.Offset.Y.ShouldBe(0);
     });
 
     // Прокрутку, возвращённую вниз рукой, Avalonia сама за концом не ведёт, в отличие от прокрутки к концу из кода.
     [Fact]
     public Task Update_AfterHandScrollToEnd_KeepsNewestInView() => InWindow((window, view, transcript) =>
     {
-        Show(window, view, 8);
+        Show(window, view, 1, 8);
         double before = MaxOffset(transcript);
         ScrollTo(window, transcript, 0);
         ScrollTo(window, transcript, before);
 
-        Show(window, view, 9);
+        Show(window, view, 9, 9);
 
         MaxOffset(transcript).ShouldBeGreaterThan(before);
         transcript.Offset.Y.ShouldBe(MaxOffset(transcript), 1);
@@ -39,10 +51,10 @@ public sealed class RecordingViewTests
     [Fact]
     public Task Update_WhenScrolledUp_KeepsPosition() => InWindow((window, view, transcript) =>
     {
-        Show(window, view, 8);
+        Show(window, view, 1, 8);
         ScrollTo(window, transcript, 0);
 
-        Show(window, view, 9);
+        Show(window, view, 9, 9);
 
         transcript.Offset.Y.ShouldBe(0);
     });
@@ -50,7 +62,7 @@ public sealed class RecordingViewTests
     [Fact]
     public Task ShowFinished_WhenAtEnd_KeepsNewestInView() => InWindow((window, view, transcript) =>
     {
-        Show(window, view, 10);
+        Show(window, view, 1, 10);
         double before = MaxOffset(transcript);
 
         view.ShowFinished("Строк: 10\nСобытий: 3", null);
@@ -63,7 +75,7 @@ public sealed class RecordingViewTests
     [Fact]
     public Task ShowFinished_WhenScrolledUp_KeepsPosition() => InWindow((window, view, transcript) =>
     {
-        Show(window, view, 10);
+        Show(window, view, 1, 10);
         ScrollTo(window, transcript, 100);
 
         view.ShowFinished("Строк: 10\nСобытий: 3", null);
@@ -75,7 +87,7 @@ public sealed class RecordingViewTests
     [Fact]
     public Task WindowShrink_AfterHandScrollToEnd_KeepsNewestInView() => InWindow((window, view, transcript) =>
     {
-        Show(window, view, 10);
+        Show(window, view, 1, 10);
         double before = MaxOffset(transcript);
         ScrollTo(window, transcript, 0);
         ScrollTo(window, transcript, before);
@@ -202,14 +214,14 @@ public sealed class RecordingViewTests
     });
 
     /// <summary>
-    /// Снимок с <paramref name="utterances"/> фразами, такими длинными, что все строки в область не помещаются.
+    /// Снимок с новыми фразами от <paramref name="first"/> до <paramref name="last"/>, такими длинными, что все строки
+    /// в область не помещаются.
     /// </summary>
-    private static void Show(Window window, RecordingView view, int utterances)
+    private static void Show(Window window, RecordingView view, int first, int last)
     {
-        List<string> lines = [.. Enumerable.Range(1, utterances)
-            .TakeLast(RecordingProgress.ShownLines)
+        List<string> lines = [.. Enumerable.Range(first, last - first + 1)
             .Select(number => $"Я: {string.Join(' ', Enumerable.Repeat("слово", 40))} {number}")];
-        view.Update(TimeSpan.FromSeconds(utterances), new ProgressSnapshot(0.5f, 0.5f, utterances, lines));
+        view.Update(TimeSpan.FromSeconds(last), new ProgressSnapshot(0.5f, 0.5f, last, lines));
         Settle(window);
     }
 

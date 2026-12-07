@@ -23,19 +23,23 @@ public sealed class RecordingProgressTests
     }
 
     [Fact]
-    public void AddUtterance_KeepsOnlyLastShownLinesButCountsAll()
+    public void Take_ReturnsEveryLineOnceAndCountsAll()
     {
         var progress = new RecordingProgress();
 
-        for (int number = 1; number <= RecordingProgress.ShownLines + 2; number++)
+        for (int number = 1; number <= 30; number++)
         {
-            progress.AddUtterance(new Utterance(number, Channel.Others, new SpeechSpan(TimeSpan.Zero, TimeSpan.FromSeconds(1)), $"фраза {number}", DateTimeOffset.UnixEpoch));
+            Add(progress, number);
         }
 
-        ProgressSnapshot snapshot = progress.Take();
-        snapshot.Utterances.ShouldBe(RecordingProgress.ShownLines + 2);
-        snapshot.Lines.Count.ShouldBe(RecordingProgress.ShownLines);
-        snapshot.Lines[^1].ShouldBe($"Собеседники: фраза {RecordingProgress.ShownLines + 2}");
+        ProgressSnapshot first = progress.Take();
+        Add(progress, 31);
+        ProgressSnapshot second = progress.Take();
+
+        first.NewLines.Count.ShouldBe(30);
+        (first.NewLines[0], first.NewLines[^1]).ShouldBe(("Собеседники: фраза 1", "Собеседники: фраза 30"));
+        second.NewLines.ShouldBe(["Собеседники: фраза 31"]);
+        second.Utterances.ShouldBe(31);
     }
 
     [Fact]
@@ -54,6 +58,9 @@ public sealed class RecordingProgressTests
         read.ShouldBe([chunk]);
         progress.Take().MePeak.ShouldBe(0.6f);
     }
+
+    private static void Add(RecordingProgress progress, int number) =>
+        progress.AddUtterance(new Utterance(number, Channel.Others, new SpeechSpan(TimeSpan.Zero, TimeSpan.FromSeconds(1)), $"фраза {number}", DateTimeOffset.UnixEpoch));
 
     private sealed class OneChunk(AudioChunk chunk) : IAudioSource
     {

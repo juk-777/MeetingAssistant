@@ -5,13 +5,11 @@ using MeetingAssistant.SharedKernel;
 namespace MeetingAssistant.Desktop.Recording;
 
 /// <summary>
-/// Ход записи для окна: пики каналов и последние строки. Пишут поток записи и подписчик событий, читает окно по
+/// Ход записи для окна: пики каналов и новые строки. Пишут поток записи и подписчик событий, читает окно по
 /// таймеру.
 /// </summary>
 internal sealed class RecordingProgress
 {
-    public const int ShownLines = 10;
-
     private readonly Lock _gate = new();
     private readonly Queue<string> _lines = new();
     private float _mePeak;
@@ -42,16 +40,11 @@ internal sealed class RecordingProgress
         {
             _utterances++;
             _lines.Enqueue($"{(utterance.Channel == Channel.Me ? "Я" : "Собеседники")}: {utterance.Text}");
-
-            while (_lines.Count > ShownLines)
-            {
-                _ = _lines.Dequeue();
-            }
         }
     }
 
     /// <summary>
-    /// Снимок для окна; пики с прошлого снимка обнуляются.
+    /// Снимок для окна; пики и строки с прошлого снимка в следующий не попадают.
     /// </summary>
     public ProgressSnapshot Take()
     {
@@ -60,6 +53,7 @@ internal sealed class RecordingProgress
             var snapshot = new ProgressSnapshot(_mePeak, _othersPeak, _utterances, [.. _lines]);
             _mePeak = 0;
             _othersPeak = 0;
+            _lines.Clear();
             return snapshot;
         }
     }
@@ -71,8 +65,8 @@ internal sealed class RecordingProgress
 /// <param name="MePeak">Пик «Я» с прошлого снимка, 0..1.</param>
 /// <param name="OthersPeak">Пик «Собеседников» с прошлого снимка, 0..1.</param>
 /// <param name="Utterances">Распознано фраз.</param>
-/// <param name="Lines">Последние строки, старые первыми.</param>
-internal sealed record ProgressSnapshot(float MePeak, float OthersPeak, int Utterances, IReadOnlyList<string> Lines);
+/// <param name="NewLines">Строки с прошлого снимка, старые первыми.</param>
+internal sealed record ProgressSnapshot(float MePeak, float OthersPeak, int Utterances, IReadOnlyList<string> NewLines);
 
 /// <summary>
 /// Пики каналов для окна: звук проходит дальше без изменений.
