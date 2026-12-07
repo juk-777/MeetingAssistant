@@ -29,8 +29,9 @@ public sealed class WslClaudeLookupTests : IDisposable
                 found) echo "привет из профиля"; printf '\nUbuntu\n/home/u/.local/bin/claude\n' ;;
                 profile) export HOME="$dir/home" WSL_DISTRO_NAME=Ubuntu; shift; exec "$@" ;;
                 none) printf '\nUbuntu\n\n' ;;
+                relative) printf '\nUbuntu\nbin/claude\n' ;;
                 broken) echo "Нет установленных дистрибутивов." >&2; exit 1 ;;
-                hang) exec sleep 30 ;;
+                hang) echo $$ > "$dir/pid"; exec sleep 30 ;;
             esac
             """.ReplaceLineEndings("\n") + "\n", new UTF8Encoding(false));
         File.SetUnixFileMode(Stub("wsl"), UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
@@ -71,12 +72,15 @@ public sealed class WslClaudeLookupTests : IDisposable
         (await Find("profile", Limit)).Value.ShouldBe(new ClaudeLocation(claude, "Ubuntu"));
     }
 
-    [Fact]
-    public async Task Find_WhenNoClaudeFile_FailsNamingDistribution()
+    // Относительный путь (каталог в PATH без корня) wsl.exe -e запустил бы из своего каталога, а не из того, где нашёлся.
+    [Theory]
+    [InlineData("none")]
+    [InlineData("relative")]
+    public async Task Find_WhenNoClaudeFile_FailsNamingDistribution(string mode)
     {
         Assert.SkipWhen(OperatingSystem.IsWindows(), NotLinux);
 
-        Result<ClaudeLocation> found = await Find("none", Limit);
+        Result<ClaudeLocation> found = await Find(mode, Limit);
 
         found.Error.Code.ShouldBe(WslClaudeLookup.NotFoundCode);
         found.Error.Description.ShouldBe("в Ubuntu нет claude в PATH.");
@@ -100,6 +104,16 @@ public sealed class WslClaudeLookupTests : IDisposable
 
         found.Error.Description.ShouldBe("WSL не ответил за 1 с.");
         clock.Elapsed.ShouldBeLessThan(TimeSpan.FromSeconds(10));
+        int pid = int.Parse(File.ReadAllText(Stub("pid")).Trim(), System.Globalization.CultureInfo.InvariantCulture);
+        // Убитый процесс среда .NET дожидается сама, но не мгновенно: запись в /proc держится до этого.
+        using var reaped = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+
+        while (Directory.Exists($"/proc/{pid}") && !reaped.IsCancellationRequested)
+        {
+            await Task.Delay(50, Token);
+        }
+
+        Directory.Exists($"/proc/{pid}").ShouldBeFalse();
     }
 
     [Fact]
