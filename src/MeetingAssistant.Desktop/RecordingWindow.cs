@@ -113,7 +113,7 @@ internal sealed class RecordingWindow : Window
             Screens.ScreenCount,
             OperatingSystem.IsWindows());
         _formView.Changed += (_, _) => Refresh();
-        // Поля собеседования растят окно вниз: низ с кнопкой старта не должен уйти под панель задач.
+        // Поля собеседования растят окно вниз: окно сдвигается обратно в рабочую область экрана, если помещается.
         _formView.ModeList.SelectionChanged += (_, _) => PlaceAfterLayout(center: false);
         _formView.Start.Click += async (_, _) => await Guarded(Start);
         _formView.SetStatus("Загрузка модели распознавания…", Ui.Muted);

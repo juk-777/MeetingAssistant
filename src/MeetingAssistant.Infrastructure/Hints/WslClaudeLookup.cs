@@ -12,9 +12,9 @@ namespace MeetingAssistant.Infrastructure.Hints;
 /// Путь ищет интерактивный bash со входом: <c>wsl.exe -e</c> профиля не читает, а каталог <c>claude</c> в <c>PATH</c>
 /// обычно добавляет профиль. Профиль может печатать своё, поэтому ответ идёт за строкой-меткой; свои отказы
 /// (нет дистрибутива, WSL выключен) <c>wsl.exe</c> пишет в тот же поток вывода, без метки. Ищется файл
-/// (<c>type -P</c>), а не функция или псевдоним профиля с тем же именем: окно запускает <c>claude</c> через
+/// (<c>type -aP</c>), а не функция или псевдоним профиля с тем же именем: окно запускает <c>claude</c> через
 /// <c>wsl.exe -e</c> по пути, мимо профиля. Файл на дисках Windows (<c>/mnt/…</c>, из <c>PATH</c> Windows) - это
-/// <c>claude</c> самой Windows, внутри WSL он не запустится.
+/// <c>claude</c> самой Windows со своими настройками, он пропускается, даже если стоит в <c>PATH</c> раньше.
 /// </remarks>
 public static class WslClaudeLookup
 {
@@ -22,7 +22,7 @@ public static class WslClaudeLookup
 
     private const string Marker = "meeting-wsl-claude";
 
-    private const string Script = $"""printf '\n%s\n%s\n%s\n' {Marker} "$WSL_DISTRO_NAME" "$(type -P claude)" """;
+    private const string Script = $"""printf '\n%s\n%s\n' {Marker} "$WSL_DISTRO_NAME"; type -aP claude; true""";
 
     private static readonly TimeSpan Limit = TimeSpan.FromSeconds(20);
 
@@ -88,22 +88,29 @@ public static class WslClaudeLookup
         string[] lines = output.Replace("\r", string.Empty, StringComparison.Ordinal).Split('\n');
         int marker = Array.LastIndexOf(lines, Marker);
 
-        if (marker < 0 || marker + 2 >= lines.Length)
+        if (marker < 0 || marker + 1 >= lines.Length)
         {
             string reason = $"{output.Trim()}\n{error.Trim()}".Trim();
             return NotFound(reason.Length > 0 ? reason : "WSL не ответил ничего.");
         }
 
         string distribution = lines[marker + 1].Trim();
-        string path = lines[marker + 2].Trim();
 
-        if (path.StartsWith("/mnt/", StringComparison.Ordinal))
+        if (distribution.Length == 0)
         {
-            return NotFound($"в {distribution} нашёлся только claude Windows ({path}), внутри WSL он не запустится.");
+            return NotFound("WSL не назвал дистрибутив.");
         }
 
-        return path.StartsWith('/')
-            ? Result.Success(new ClaudeLocation(path, distribution))
+        // Относительный путь (каталог в PATH без корня) wsl.exe -e запустил бы из своего каталога, а не из найденного.
+        string[] paths = [.. lines.Skip(marker + 2).Select(line => line.Trim()).Where(line => line.StartsWith('/'))];
+
+        if (paths.FirstOrDefault(path => !path.StartsWith("/mnt/", StringComparison.Ordinal)) is { } linux)
+        {
+            return Result.Success(new ClaudeLocation(linux, distribution));
+        }
+
+        return paths.Length > 0
+            ? NotFound($"в {distribution} нашёлся только claude Windows ({paths[0]}), внутри WSL он не годится.")
             : NotFound($"в {distribution} нет claude в PATH.");
     }
 

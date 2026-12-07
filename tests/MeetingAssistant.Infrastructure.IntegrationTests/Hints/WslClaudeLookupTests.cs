@@ -31,6 +31,8 @@ public sealed class WslClaudeLookupTests : IDisposable
                 none) printf '\nmeeting-wsl-claude\nUbuntu\n\n' ;;
                 relative) printf '\nmeeting-wsl-claude\nUbuntu\nbin/claude\n' ;;
                 windows) printf '\nmeeting-wsl-claude\nUbuntu\n/mnt/c/Users/u/AppData/Roaming/npm/claude\n' ;;
+                windowsfirst) printf '\nmeeting-wsl-claude\nUbuntu\n/mnt/c/Users/u/AppData/Roaming/npm/claude\n/home/u/.local/bin/claude\n' ;;
+                nodistro) printf '\nmeeting-wsl-claude\n\n/home/u/.local/bin/claude\n' ;;
                 broken) printf 'Отсутствует распределение с указанным именем.\nКод ошибки: Wsl/Service/WSL_E_DISTRO_NOT_FOUND\n'; exit 255 ;;
                 hang) echo $$ > "$dir/pid"; exec sleep 30 ;;
             esac
@@ -73,7 +75,6 @@ public sealed class WslClaudeLookupTests : IDisposable
         (await Find("profile", Limit)).Value.ShouldBe(new ClaudeLocation(claude, "Ubuntu"));
     }
 
-    // Относительный путь (каталог в PATH без корня) wsl.exe -e запустил бы из своего каталога, а не из того, где нашёлся.
     [Theory]
     [InlineData("none")]
     [InlineData("relative")]
@@ -102,7 +103,23 @@ public sealed class WslClaudeLookupTests : IDisposable
         Assert.SkipWhen(OperatingSystem.IsWindows(), NotLinux);
 
         (await Find("windows", Limit)).Error.Description.ShouldBe(
-            "в Ubuntu нашёлся только claude Windows (/mnt/c/Users/u/AppData/Roaming/npm/claude), внутри WSL он не запустится.");
+            "в Ubuntu нашёлся только claude Windows (/mnt/c/Users/u/AppData/Roaming/npm/claude), внутри WSL он не годится.");
+    }
+
+    [Fact]
+    public async Task Find_WhenWindowsClaudeComesFirstInPath_TakesLinuxOne()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), NotLinux);
+
+        (await Find("windowsfirst", Limit)).Value.ShouldBe(new ClaudeLocation("/home/u/.local/bin/claude", "Ubuntu"));
+    }
+
+    [Fact]
+    public async Task Find_WhenDistributionNameEmpty_Fails()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), NotLinux);
+
+        (await Find("nodistro", Limit)).Error.Description.ShouldBe("WSL не назвал дистрибутив.");
     }
 
     [Fact]
