@@ -154,6 +154,33 @@ public sealed class RecordingFormTests
     }
 
     [Fact]
+    public void Constructor_WhenModelUnknown_TakesDefault()
+    {
+        var form = new RecordingForm(
+            NoArguments with { ScreenModel = "чушь" },
+            WindowSettings.Defaults with { HintModel = "gpt-5" },
+            Devices);
+
+        (form.HintModel, form.ScreenModel).ShouldBe(("opus", "haiku"));
+        form.Remembered.HintModel.ShouldBe("opus");
+    }
+
+    [Fact]
+    public void FoundWsl_FillsOnlyUnknownWsl()
+    {
+        var unknown = new RecordingForm(NoArguments, WindowSettings.Defaults, Devices);
+        var remembered = new RecordingForm(NoArguments, WindowSettings.Defaults with { ClaudeWsl = UbuntuClaude }, Devices);
+        var found = new WslClaude("Debian", "/usr/local/bin/claude");
+
+        unknown.FoundWsl(found);
+        remembered.FoundWsl(found);
+
+        unknown.ClaudeWsl.ShouldBe(found);
+        unknown.Remembered.ClaudeWsl.ShouldBe(found);
+        remembered.ClaudeWsl.ShouldBe(UbuntuClaude);
+    }
+
+    [Fact]
     public void Remembered_KeepsModelsAndClaudeButNotModeContextNotesOrScreen()
     {
         var form = new RecordingForm(NoArguments with { ClaudePath = "/opt/claude" }, WindowSettings.Defaults, Devices)

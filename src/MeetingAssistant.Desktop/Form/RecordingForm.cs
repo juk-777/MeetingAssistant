@@ -25,8 +25,8 @@ internal sealed class RecordingForm
         Mode = arguments.Mode;
         Context = arguments.Context ?? string.Empty;
         Notes = [.. arguments.Notes];
-        HintModel = arguments.HintModel ?? settings.HintModel;
-        ScreenModel = arguments.ScreenModel ?? settings.ScreenModel;
+        HintModel = KnownModel(arguments.HintModel ?? settings.HintModel, WindowSettings.DefaultHintModel);
+        ScreenModel = KnownModel(arguments.ScreenModel ?? settings.ScreenModel, WindowSettings.DefaultScreenModel);
 
         // Ключи меняют только своё место: запуск из Git Bash не стирает запомненный WSL, и наоборот. WSL без пути
         // к claude не годится: wsl.exe не читает профиль, и claude из PATH внутри не находится.
@@ -109,7 +109,7 @@ internal sealed class RecordingForm
     /// <summary>
     /// <c>claude</c> в WSL; <see langword="null"/> - не известен, выбрать WSL нельзя.
     /// </summary>
-    public WslClaude? ClaudeWsl { get; }
+    public WslClaude? ClaudeWsl { get; private set; }
 
     public ClaudePlace ClaudePlace { get; set; }
 
@@ -139,14 +139,19 @@ internal sealed class RecordingForm
     public WindowSettings Remembered =>
         new(ChannelSelection.Remember(Microphone), ChannelSelection.Remember(SystemSound), Notify, Dark)
         {
-            HintModel = ModelOr(HintModel, WindowSettings.DefaultHintModel),
-            ScreenModel = ModelOr(ScreenModel, WindowSettings.DefaultScreenModel),
+            HintModel = KnownModel(HintModel, WindowSettings.DefaultHintModel),
+            ScreenModel = KnownModel(ScreenModel, WindowSettings.DefaultScreenModel),
             ClaudePath = ClaudePath,
             ClaudeWsl = ClaudeWsl,
             ClaudePlace = ClaudePlace,
         };
 
     public void MarkStarted() => Started = true;
+
+    /// <summary>
+    /// Форма нашла <c>claude</c> в WSL сама; известный (из ключей окна или запомненный) не подменяется.
+    /// </summary>
+    public void FoundWsl(WslClaude found) => ClaudeWsl ??= found;
 
     /// <summary>
     /// Режим собеседования для записи; <see langword="null"/> - рабочая встреча.
@@ -157,8 +162,8 @@ internal sealed class RecordingForm
             mode,
             Context.Trim(),
             notes,
-            ModelOr(HintModel, WindowSettings.DefaultHintModel),
-            ModelOr(ScreenModel, WindowSettings.DefaultScreenModel))
+            KnownModel(HintModel, WindowSettings.DefaultHintModel),
+            KnownModel(ScreenModel, WindowSettings.DefaultScreenModel))
         : null;
 
     /// <summary>
@@ -180,5 +185,8 @@ internal sealed class RecordingForm
         };
     }
 
-    private static string ModelOr(string model, string fallback) => string.IsNullOrWhiteSpace(model) ? fallback : model.Trim();
+    // Модель не из списка формы (запомненная старым окном, из ключа окна) claude не понял бы: ошибка вылезла бы только
+    // строкой в панели на каждой подсказке, уже на собеседовании.
+    private static string KnownModel(string model, string fallback) =>
+        WindowSettings.Models.Contains(model.Trim()) ? model.Trim() : fallback;
 }
