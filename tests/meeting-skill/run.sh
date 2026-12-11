@@ -567,6 +567,23 @@ start_WhenMeetingHasNoSessionMark_TakesItAfterPause() {
     [ "$got" = "$meeting" ] || { echo "получено: $got"; return 1; }
 }
 
+# Ожидание идёт часами: встреча без отметки, появившаяся позже первых минут, - не своего окна (начата руками или из
+# терминала), её не берём. Окно встреч без отметки сжато до нуля: та же встреча, что выше, уже чужая.
+start_WhenUnmarkedMeetingAppearsAfterItsWindow_DoesNotTakeIt() {
+    local got
+    new_meeting
+    stub_start
+    current_json "$work/start.next" new "$meeting"
+    touch "$work/start.nomark"
+
+    if got=$(PATH="$work/stub-start:$PATH" MEETINGS_ROOT="$work/start-root" MEETING_START_TIMEOUT=6 \
+        MEETING_START_UNMARKED_WINDOW=0 timeout 15 bash "$bin/meeting-start" 'x' 2> /dev/null); then
+        echo "взята встреча без отметки: $got"
+        return 1
+    fi
+    [ -z "$got" ] || { echo "напечатано: $got"; return 1; }
+}
+
 # Метка - своя у каждого запуска: по ней сессия отличает свои окна от окон другой сессии.
 start_WhenStartedTwice_PassesDifferentSessions() {
     local first
@@ -1199,7 +1216,8 @@ start_WhenNameBreaksWindowsCommandLine_RefusesWithoutStarting() {
     stub_start
     local name
     for name in 'a"b' 'a%PATH%b' 'a\'; do
-        if PATH="$work/stub-start:$PATH" MEETINGS_ROOT="$work/start-root" bash "$bin/meeting-start" "$name" 2> /dev/null; then
+        if PATH="$work/stub-start:$PATH" MEETINGS_ROOT="$work/start-root" MEETING_START_TIMEOUT=2 \
+            timeout 15 bash "$bin/meeting-start" "$name" 2> /dev/null; then
             echo "отказа нет: $name"
             return 1
         fi
@@ -1779,6 +1797,15 @@ linuxstart_WhenClaudeInPath_PassesItToWindow() {
 linuxstart_WhenWindowClosedWithoutStart_ExitsWithCode5() {
     linux_installed || return 1
     touch "$work/start.closed"
+    local code=0 started=$SECONDS
+    MEETING_START_TIMEOUT=30 linux_skill "$work/stub-none" meeting-start 'x' > /dev/null 2>&1 || code=$?
+    [ "$code" -eq 5 ] || { echo "код: $code"; return 1; }
+    [ $((SECONDS - started)) -lt 10 ] || { echo "ждал срок"; return 1; }
+}
+
+# Окно старее скилла пишет пустую отметку закрытия, а не свою метку: конец ожидания - сам выход окна.
+linuxstart_WhenWindowExitsWithoutOwnClosedMark_ExitsWithCode5() {
+    linux_installed || return 1
     local code=0 started=$SECONDS
     MEETING_START_TIMEOUT=30 linux_skill "$work/stub-none" meeting-start 'x' > /dev/null 2>&1 || code=$?
     [ "$code" -eq 5 ] || { echo "код: $code"; return 1; }
