@@ -1803,7 +1803,7 @@ linuxstart_WhenWindowClosedWithoutStart_ExitsWithCode5() {
     [ $((SECONDS - started)) -lt 10 ] || { echo "ждал срок"; return 1; }
 }
 
-# Окно старее скилла пишет пустую отметку закрытия, а не свою метку: конец ожидания - сам выход окна.
+# Окно старее скилла своей метки в отметку закрытия не пишет: конец ожидания - сам выход окна.
 linuxstart_WhenWindowExitsWithoutOwnClosedMark_ExitsWithCode5() {
     linux_installed || return 1
     local code=0 started=$SECONDS
