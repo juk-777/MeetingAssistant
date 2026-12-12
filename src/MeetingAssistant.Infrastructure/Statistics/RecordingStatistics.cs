@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Globalization;
 using MeetingAssistant.Application.Meetings;
+using MeetingAssistant.Application.Meetings.Recording;
 using MeetingAssistant.Domain.Meetings;
 using MeetingAssistant.SharedKernel;
 using Microsoft.Extensions.DependencyInjection;
@@ -16,11 +17,13 @@ public sealed class RecordingStatistics
 
     private readonly List<TimeSpan> _recognitions = [];
     private int _wakes;
+    private int _echoes;
 
     public static void Register(IServiceCollection services)
     {
         services.AddSingleton<RecordingStatistics>();
         services.Decorate<ISpeechRecognizer, TimedSpeechRecognizer>();
+        services.Decorate<IEchoCheck, EchoCounter>();
         services.AddTransient<IDomainEventSubscriber<SessionWakeRequested>, WakeCounter>();
     }
 
@@ -33,6 +36,8 @@ public sealed class RecordingStatistics
     }
 
     public void AddWake() => Interlocked.Increment(ref _wakes);
+
+    public void AddEcho() => Interlocked.Increment(ref _echoes);
 
     public string Summary(int utterances, TimeSpan elapsed)
     {
@@ -54,7 +59,8 @@ public sealed class RecordingStatistics
 
         return string.Create(
             CultureInfo.InvariantCulture,
-            $"Строк транскрипта {utterances}, событий {_wakes}; распознавание: {recognition}; прогон {elapsed.TotalSeconds:F1} с; " +
+            $"Строк транскрипта {utterances}, событий {_wakes}; эхо: фраз {_echoes}; распознавание: {recognition}; " +
+            $"прогон {elapsed.TotalSeconds:F1} с; " +
             $"CPU процесса {process.TotalProcessorTime.TotalSeconds:F1} с, пик памяти {process.PeakWorkingSet64 / BytesPerMegabyte:F0} МБ");
     }
 
@@ -71,6 +77,24 @@ public sealed class RecordingStatistics
             string text = await inner.Recognize(samples, cancellationToken);
             statistics.AddRecognition(Stopwatch.GetElapsedTime(started));
             return text;
+        }
+    }
+
+    /// <summary>
+    /// Фразы «Я», выброшенные как эхо собеседника: без счёта выброс не отличить от пропуска детектора речи.
+    /// </summary>
+    private sealed class EchoCounter(IEchoCheck inner, RecordingStatistics statistics) : IEchoCheck
+    {
+        public bool IsEcho(ReadOnlySpan<float> phrase, ReadOnlySpan<float> others)
+        {
+            bool echo = inner.IsEcho(phrase, others);
+
+            if (echo)
+            {
+                statistics.AddEcho();
+            }
+
+            return echo;
         }
     }
 
