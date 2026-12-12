@@ -11,7 +11,8 @@ namespace MeetingAssistant.Domain.Meetings;
 public static partial class WakePolicy
 {
     /// <summary>
-    /// Минимум слов во фразе с «?», чтобы она считалась вопросом: короткие «да?», «почему?» обычно риторические.
+    /// Минимум слов во фразе с «?» и в предложении, начатом как вопрос (<see cref="QuestionStart"/>), чтобы это
+    /// считалось вопросом: короткие «да?», «почему?» обычно риторические.
     /// </summary>
     public const int MinQuestionWords = 3;
 
@@ -32,7 +33,8 @@ public static partial class WakePolicy
             reasons.Add(WakeReason.Address);
         }
 
-        if (text.Contains('?', StringComparison.Ordinal) && Word().Count(text) >= MinQuestionWords)
+        if ((text.Contains('?', StringComparison.Ordinal) && Word().Count(text) >= MinQuestionWords) ||
+            QuestionStart.Matches(text))
         {
             reasons.Add(WakeReason.Question);
         }

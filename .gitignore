@@ -1,5 +1,6 @@
-# Модели: качаются по docs/measurements.md, «Модели»
-models/
+# Модели: качаются по docs/measurements.md, «Модели». Без «/» в конце: в git worktree это ссылка на каталог моделей
+# основного дерева, а «models/» ссылку не скрывает.
+/models
 
 # Записи и расшифровки встреч — голос и слова живых людей, в git не идут
 samples/
@@ -15,6 +16,7 @@ prototype/out/
 prototype/seg/
 prototype/live/
 prototype/.venv/
+__pycache__/
 
 # .NET
 bin/
