@@ -66,6 +66,8 @@ internal sealed class ScenarioHarness : IDisposable
 
     public IMeetingRecorder Recorder() => _provider.GetRequiredService<IMeetingRecorder>();
 
+    public IEchoCheck EchoCheck() => _provider.GetRequiredService<IEchoCheck>();
+
     public ICommandHandler<TCommand> Handler<TCommand>()
         where TCommand : ICommand =>
         _provider.GetRequiredService<ICommandHandler<TCommand>>();

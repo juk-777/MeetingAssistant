@@ -37,6 +37,7 @@ public static class DependencyInjection
 
         services.AddTransient<IDomainEventDispatcher, DomainEventDispatcher>();
         services.AddTransient<IMeetingRecorder, MeetingRecorder>();
+        services.AddSingleton<IEchoCheck, EchoCheck>();
         services.AddTransient<IScreenWatcher, ScreenWatcher>();
         services.TryAddSingleton(TimeProvider.System);
 
