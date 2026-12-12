@@ -2,9 +2,11 @@
 # Запуск записи встречи из сессии: окно записи meeting-window (имя и словарь - в форму), затем каталог новой
 # встречи (docs/specs/2026-11-20-recording-window.md).
 #
-# Устройства и уведомления человек выбирает в окне и жмёт «Начать запись», поэтому новую встречу ждём дольше, чем
-# грузится модель: до MEETING_START_TIMEOUT секунд (умолчание 300). Новая встреча узнаётся по current.json с другим
-# id: прошлая за новую не сойдёт.
+# Устройства, словарь и режим человек выбирает в окне и жмёт «Начать запись» когда угодно, поэтому скилл зовёт скрипт
+# фоном, а новую встречу скрипт ждёт до MEETING_START_TIMEOUT секунд (умолчание 43200, 12 ч, как meeting-next): конец
+# ожидания задают «Начать запись» или закрытие окна, а срок страхует от окна, убитого без закрытия, и от окна старее
+# скилла в Windows (его встречу без метки после первых минут не берём, а пустую отметку закрытия не узнаём). Новая
+# встреча узнаётся по current.json с другим id: прошлая за новую не сойдёт.
 #
 # Окну уходит метка этого запуска (--session): «Новая встреча» передаёт её следующему окну, встреча окна несёт её
 # в отметке session, и по ней meeting-next находит следующую встречу (docs/specs/2026-12-04-follow-next-meeting.md).
@@ -45,11 +47,15 @@ fail() {
 # с чужой меткой - окна другой сессии, ждём дальше. Встреча без отметки берётся через UNMARKED_SECONDS (окно пишет
 # отметку чуть позже current.json): её начало своё окно, которое метки не знает (приложение старее скилла под
 # MEETING_ANY_APP_VERSION=1) или не смогло записать отметку, - но так же возьмётся и встреча, начатая в это время
-# без метки (meeting start из терминала, окно, открытое руками). Окно закрыто без старта - код 5. Окно Linux вышло
-# с отказом (нет дисплея) - его строка, без ожидания срока. Каталог встречи не разобрался - на следующем опросе
-# снова.
+# без метки (meeting start из терминала, окно, открытое руками). Поэтому встреча без отметки берётся, только если
+# появилась в первые MEETING_START_UNMARKED_WINDOW секунд (умолчание 300, прежний срок всего ожидания): ждущий часами
+# скрипт иначе отдал бы сессии встречу, начатую много позже без всякой связи с её окном. Окно закрыто без старта -
+# код 5; окно Linux вышло само без своей отметки закрытия (приложение старее скилла пишет пустую) - тоже код 5, после
+# ещё одного опроса встречи. Окно Linux вышло с отказом (нет дисплея) - его строка, без ожидания срока. Каталог
+# встречи не разобрался - на следующем опросе снова.
 wait_new_meeting() {
-    local timeout=${MEETING_START_TIMEOUT:-300} deadline id code seen="" directory="" seen_at=0
+    local timeout=${MEETING_START_TIMEOUT:-43200} unmarked_window=${MEETING_START_UNMARKED_WINDOW:-300}
+    local deadline id code seen="" directory="" seen_at=0 started=$SECONDS window_gone=""
     deadline=$((SECONDS + timeout))
     while [ $SECONDS -lt $deadline ]; do
         id=$(bash "$here/current-field" "$root/current.json" id 2>/dev/null || true)
@@ -64,13 +70,14 @@ wait_new_meeting() {
             if [ -n "$directory" ]; then
                 if [ -f "$directory/session" ]; then
                     [ "$(cat "$directory/session")" != "$session" ] || { printf '%s\n' "$directory"; exit 0; }
-                elif [ $((SECONDS - seen_at)) -ge "$UNMARKED_SECONDS" ]; then
+                elif [ $((seen_at - started)) -lt "$unmarked_window" ] &&
+                    [ $((SECONDS - seen_at)) -ge "$UNMARKED_SECONDS" ]; then
                     printf '%s\n' "$directory"
                     exit 0
                 fi
             fi
         fi
-        if [ -f "$closed" ] && [ "$(cat "$closed")" = "$session" ]; then
+        if [ -n "$window_gone" ] || { [ -f "$closed" ] && [ "$(cat "$closed")" = "$session" ]; }; then
             echo "Окно записи закрыто, встреча не начата." >&2
             exit 5
         fi
@@ -79,10 +86,12 @@ wait_new_meeting() {
             wait "$window_pid" || code=$?
             [ "$code" -eq 0 ] || fail "Окно записи не открылось: $(cat "$window_err")"
             window_pid=""
+            window_gone=1
+            continue
         fi
         sleep 0.5
     done
-    fail "Новая встреча не началась за $timeout с: в окне записи не нажали «Начать запись», или причина — в окне."
+    fail "Встреча этого окна записи не началась за $timeout с."
 }
 
 usage="meeting-start <имя> [файл словаря]"
