@@ -106,7 +106,10 @@ public sealed class RecordEchoTests : IDisposable
     [Fact]
     public async Task Record_WhenPhraseIsOlderThanKeptOthers_RecognizesIt()
     {
+        // На 120-122 с - тот же звук, что на 0-2 с: в кольце 120 с он лёг на место начала, и сверка вместо проверки
+        // возраста приняла бы фразу за эхо.
         float[] others = Noise(seed: 1, 125 * Rate);
+        others.AsSpan(..(2 * Rate)).CopyTo(others.AsSpan(120 * Rate));
         float[] me = Echo(others, delayMilliseconds: 12, EchoGain);
 
         await Record(
@@ -115,6 +118,48 @@ public sealed class RecordEchoTests : IDisposable
             ScriptedSource.Pause(Channel.Me, 1));
 
         RecordedSpans().ShouldContain((Channel.Me, Seconds(0), Seconds(2)));
+    }
+
+    // Встреча дольше запаса: звук «Собеседников» на отрезке фразы лежит в кольце после переноса.
+    [Fact]
+    public async Task Record_WhenMeetingLongerThanKeptOthers_ChecksPhraseAfterIt()
+    {
+        float[] others = Noise(seed: 1, 125 * Rate);
+        float[] own = Noise(seed: 2, 125 * Rate);
+        float[] echo = Echo(others, delayMilliseconds: 12, EchoGain);
+
+        await Record(
+        [
+            .. Enumerable.Range(0, 5).Select(part =>
+                new AudioChunk(Channel.Others, others.AsMemory((part * 25 * Rate)..((part + 1) * 25 * Rate)))),
+            ScriptedSource.Pause(Channel.Me, 120),
+            new AudioChunk(Channel.Me, own.AsMemory((120 * Rate)..(122 * Rate))),
+            new AudioChunk(Channel.Me, echo.AsMemory((122 * Rate)..(124 * Rate))),
+            ScriptedSource.Pause(Channel.Me, 1),
+        ]);
+
+        RecordedSpans().Where(span => span.Channel == Channel.Me).ShouldBe([(Channel.Me, Seconds(120), Seconds(2))]);
+    }
+
+    // Кусок «Собеседников» и закрывает их фразу, и отпускает ждущую фразу «Я»: «Я» встаёт в очередь следом.
+    [Fact]
+    public async Task Record_WhenOthersChunkClosesTheirPhraseAndReleasesOwn_QueuesOwnAfterIt()
+    {
+        float[] others = Noise(seed: 1, 2 * Rate);
+        float[] own = Noise(seed: 2, Rate);
+
+        await Record(
+            new AudioChunk(Channel.Others, others.AsMemory(..Rate)),
+            new AudioChunk(Channel.Me, own),
+            ScriptedSource.Pause(Channel.Me, 1),
+            new AudioChunk(Channel.Others, others.AsMemory(Rate..)));
+
+        RecordedSpans().ShouldBe(
+            [
+                (Channel.Others, Seconds(0), Seconds(1)),
+                (Channel.Me, Seconds(0), Seconds(1)),
+                (Channel.Others, Seconds(1), Seconds(1)),
+            ]);
     }
 
     public void Dispose() => _harness.Dispose();
