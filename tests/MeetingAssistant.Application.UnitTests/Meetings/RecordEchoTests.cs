@@ -22,11 +22,13 @@ public sealed class RecordEchoTests : IDisposable
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
-    [Fact]
-    public async Task Record_WhenOwnPhraseIsEchoOfOthers_DoesNotRecognizeIt()
+    [Theory]
+    [InlineData(12)]
+    [InlineData(250)]
+    public async Task Record_WhenOwnPhraseIsEchoOfOthers_DoesNotRecognizeIt(int delayMilliseconds)
     {
         float[] others = Noise(seed: 1, 3 * Rate);
-        float[] me = Echo(others, delayMilliseconds: 12, EchoGain);
+        float[] me = Echo(others, delayMilliseconds, EchoGain);
 
         await Record(
             new AudioChunk(Channel.Others, others),
