@@ -17,7 +17,7 @@ internal sealed class EchoGate(IEchoCheck echoCheck)
     /// Сколько звука «Собеседников» держится: с запасом больше самой длинной фразы на замерах (36 с). Фраза, чей
     /// отрезок старше, не сверяется.
     /// </summary>
-    public static readonly TimeSpan Kept = TimeSpan.FromSeconds(120);
+    private static readonly TimeSpan Kept = TimeSpan.FromSeconds(120);
 
     private static readonly int KeptSamples = (int)Samples(Kept);
     private static readonly long Before = Samples(EchoCheck.MaxDelay);
