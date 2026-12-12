@@ -124,8 +124,10 @@ public sealed class RecordMeetingTests : IDisposable
         _harness.RecognizerReturns(Text);
         _harness.Transcript.Append(Arg.Any<Utterance>(), Arg.Any<CancellationToken>())
             .ThrowsAsync(new IOException("Нет места на диске"));
+
+        // «Собеседники» догоняют фразу «Я»: без них она ждала бы сверки с эхом до конца подачи.
         var source = new ScriptedSource(
-            [ScriptedSource.Seconds(Channel.Me, 1), ScriptedSource.Seconds(Channel.Me, 1)],
+            [ScriptedSource.Seconds(Channel.Me, 1), ScriptedSource.Seconds(Channel.Others, 2), ScriptedSource.Seconds(Channel.Me, 1)],
             endless: true);
         IMeetingRecorder recorder = _harness.Recorder();
 
@@ -200,7 +202,10 @@ public sealed class RecordMeetingTests : IDisposable
                 return Task.FromResult(Text);
             });
         var source = new ScriptedSource(
-            [.. Enumerable.Range(0, 5).Select(_ => ScriptedSource.Seconds(Channel.Me, 1))]);
+        [
+            ScriptedSource.Seconds(Channel.Others, 5),
+            .. Enumerable.Range(0, 5).Select(_ => ScriptedSource.Seconds(Channel.Me, 1)),
+        ]);
 
         Task<Result> recording = _harness.Recorder().Record(source, screen: null, Token);
         bool fedWhileRecognizing = await Task.WhenAny(source.Exhausted, Task.Delay(Limit, Token)) == source.Exhausted;
@@ -262,7 +267,7 @@ public sealed class RecordMeetingTests : IDisposable
     {
         _harness.RecognizerReturns(Text);
         var source = new ScriptedSource(
-            [ScriptedSource.Seconds(Channel.Me, 1), ScriptedSource.Seconds(Channel.Me, 1)],
+            [ScriptedSource.Seconds(Channel.Me, 1), ScriptedSource.Seconds(Channel.Others, 2), ScriptedSource.Seconds(Channel.Me, 1)],
             endless: true);
 
         Result result = await _harness.Recorder().Record(source, screen: null, Token).WaitAsync(Limit, Token);

@@ -1,5 +1,6 @@
 using MeetingAssistant.Application.Meetings.Recording;
 using Shouldly;
+using static MeetingAssistant.Application.UnitTests.Meetings.SyntheticSound;
 
 namespace MeetingAssistant.Application.UnitTests.Meetings;
 
@@ -72,32 +73,6 @@ public sealed class EchoCheckTests : IDisposable
     }
 
     public void Dispose() => _harness.Dispose();
-
-    private static float[] Noise(int seed, int length)
-    {
-        var random = new Random(seed);
-        return [.. Enumerable.Range(0, length).Select(_ => (float)(random.NextDouble() - 0.5))];
-    }
-
-    /// <summary>
-    /// «Я» - звук «Собеседников», позже на <paramref name="delayMilliseconds"/> (минус - раньше), с шумом микрофона
-    /// в <paramref name="noise"/> от уровня эха.
-    /// </summary>
-    private static float[] Echo(float[] others, int delayMilliseconds, float gain, float noise = 0.2f)
-    {
-        int delay = Rate * delayMilliseconds / 1000;
-        float[] microphone = Noise(seed: 3, others.Length);
-        var me = new float[others.Length];
-
-        for (int index = 0; index < me.Length; index++)
-        {
-            int source = index - delay;
-            float echo = source >= 0 && source < others.Length ? others[source] : 0;
-            me[index] = (gain * echo) + (Math.Abs(gain) * noise * microphone[index]);
-        }
-
-        return me;
-    }
 
     private bool IsEcho(float[] me, float[] others) =>
         _harness.EchoCheck().IsEcho(
