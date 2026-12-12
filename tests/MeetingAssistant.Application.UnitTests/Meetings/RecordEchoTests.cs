@@ -1,4 +1,3 @@
-using MeetingAssistant.Application.Meetings;
 using MeetingAssistant.Application.Meetings.Recording;
 using MeetingAssistant.Domain.Meetings;
 using NSubstitute;
