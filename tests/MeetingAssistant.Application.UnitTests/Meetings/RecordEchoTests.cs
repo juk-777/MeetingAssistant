@@ -120,9 +120,12 @@ public sealed class RecordEchoTests : IDisposable
         RecordedSpans().ShouldContain((Channel.Me, Seconds(0), Seconds(2)));
     }
 
-    // Встреча дольше запаса: звук «Собеседников» на отрезке фразы лежит в кольце после переноса.
-    [Fact]
-    public async Task Record_WhenMeetingLongerThanKeptOthers_ChecksPhraseAfterIt()
+    // Встреча дольше запаса: звук «Собеседников» на отрезке фразы лежит в кольце после переноса - и когда он шёл
+    // кусками, и когда пришёл одним куском длиннее запаса.
+    [Theory]
+    [InlineData(25)]
+    [InlineData(125)]
+    public async Task Record_WhenMeetingLongerThanKeptOthers_ChecksPhraseAfterIt(int othersChunkSeconds)
     {
         float[] others = Noise(seed: 1, 125 * Rate);
         float[] own = Noise(seed: 2, 125 * Rate);
@@ -130,8 +133,9 @@ public sealed class RecordEchoTests : IDisposable
 
         await Record(
         [
-            .. Enumerable.Range(0, 5).Select(part =>
-                new AudioChunk(Channel.Others, others.AsMemory((part * 25 * Rate)..((part + 1) * 25 * Rate)))),
+            .. Enumerable.Range(0, 125 / othersChunkSeconds).Select(part => new AudioChunk(
+                Channel.Others,
+                others.AsMemory((part * othersChunkSeconds * Rate)..((part + 1) * othersChunkSeconds * Rate)))),
             ScriptedSource.Pause(Channel.Me, 120),
             new AudioChunk(Channel.Me, own.AsMemory((120 * Rate)..(122 * Rate))),
             new AudioChunk(Channel.Me, echo.AsMemory((122 * Rate)..(124 * Rate))),
