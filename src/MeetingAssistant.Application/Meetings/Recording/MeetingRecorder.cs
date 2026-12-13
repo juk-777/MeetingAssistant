@@ -11,13 +11,15 @@ using Channel = MeetingAssistant.Domain.Meetings.Channel;
 namespace MeetingAssistant.Application.Meetings.Recording;
 
 /// <summary>
-/// Конвейер записи: звук каналов → детектор речи канала → одна очередь фраз и речи каналов → распознавание и
-/// сверка речи → остановка.
+/// Конвейер записи: звук каналов → детектор речи канала → сверка фраз «Я» с эхом → одна очередь фраз и речи
+/// каналов → распознавание и сверка речи → остановка.
 /// </summary>
 /// <remarks>
 /// Очередь читает один читатель, и остановка идёт им же после последней фразы: агрегат встречи не потокобезопасен.
-/// Речь каналов встаёт в очередь после каждого куска, следом за фразами, которые кусок закрыл: конец ответа
-/// сверяется с уже записанными фразами. Очередь без ограничения размера: переполненная очередь остановила бы подачу,
+/// Фраза «Я» встаёт в очередь, когда звук «Собеседников» догнал её и сверка с ним показала, что это не эхо
+/// (<see cref="EchoGate"/>); эхо в очередь не встаёт. Речь каналов встаёт в очередь после каждого куска, следом
+/// за фразами, которые кусок закрыл или отпустил: конец ответа сверяется с уже записанными фразами.
+/// Очередь без ограничения размера: переполненная очередь остановила бы подачу,
 /// а живой захват ждать не будет. Экран, если он снимается, наблюдается рядом, мимо очереди, и гасится вместе
 /// с подачей звука: смена экрана после остановки записи не пишется.
 /// </remarks>
@@ -26,6 +28,7 @@ internal sealed class MeetingRecorder(
     ICommandHandler<ObserveSpeech> observeSpeech,
     ICommandHandler<StopMeeting> stopMeeting,
     IVoiceActivityDetectorFactory detectorFactory,
+    IEchoCheck echoCheck,
     IScreenWatcher screenWatcher) : IMeetingRecorder
 {
     public async Task<Result> Record(IAudioSource source, IScreenSource? screen, CancellationToken cancellationToken)
@@ -84,6 +87,7 @@ internal sealed class MeetingRecorder(
     {
         var detectors = new Dictionary<Channel, IVoiceActivityDetector>();
         var positions = new Dictionary<Channel, long>();
+        var echoGate = new EchoGate(echoCheck);
 
         try
         {
@@ -95,7 +99,18 @@ internal sealed class MeetingRecorder(
                     detectors.Add(chunk.Channel, detector);
                 }
 
-                Enqueue(phrases, chunk.Channel, detector.Accept(chunk.Samples));
+                IReadOnlyList<DetectedPhrase> detected = detector.Accept(chunk.Samples);
+
+                if (chunk.Channel == Channel.Me)
+                {
+                    Enqueue(phrases, Channel.Me, echoGate.AcceptOwn(detected));
+                }
+                else
+                {
+                    Enqueue(phrases, chunk.Channel, detected);
+                    Enqueue(phrases, Channel.Me, echoGate.AcceptOthers(chunk.Samples.Span));
+                }
+
                 positions[chunk.Channel] = positions.GetValueOrDefault(chunk.Channel) + chunk.Samples.Length;
                 _ = phrases.TryWrite(new ObserveSpeech(
                     Activity(Channel.Me, detectors, positions),
@@ -120,17 +135,26 @@ internal sealed class MeetingRecorder(
             {
                 foreach ((Channel channel, IVoiceActivityDetector detector) in detectors)
                 {
-                    Enqueue(phrases, channel, detector.Flush());
+                    IReadOnlyList<DetectedPhrase> flushed = detector.Flush();
+                    Enqueue(phrases, channel, channel == Channel.Me ? echoGate.AcceptOwn(flushed) : flushed);
                 }
             }
             finally
             {
-                // Очередь закрывается и при сбое дочистки: иначе читатель ждал бы фраз вечно.
-                phrases.Complete();
-
-                foreach (IVoiceActivityDetector detector in detectors.Values)
+                try
                 {
-                    detector.Dispose();
+                    // Ждущие фразы «Я» сверяются и при сбое дочистки: вырезанная речь не теряется.
+                    Enqueue(phrases, Channel.Me, echoGate.Flush());
+                }
+                finally
+                {
+                    // Очередь закрывается и при сбое дочистки: иначе читатель ждал бы фраз вечно.
+                    phrases.Complete();
+
+                    foreach (IVoiceActivityDetector detector in detectors.Values)
+                    {
+                        detector.Dispose();
+                    }
                 }
             }
         }

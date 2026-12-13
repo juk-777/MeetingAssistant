@@ -1,4 +1,5 @@
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using MeetingAssistant.Application.Meetings.Recording;
 using MeetingAssistant.Domain.Meetings;
 
@@ -31,10 +32,8 @@ internal sealed class HoldingDetectors : IVoiceActivityDetectorFactory
 
 internal sealed class HoldingDetector : IVoiceActivityDetector
 {
-    /// <summary>
-    /// Кусок, заполненный этим значением, — пауза: фразой не становится и закрывает удержанную.
-    /// </summary>
-    public const float PauseSample = float.NegativeInfinity;
+    // Паузы узнаются по массиву, а не по значениям: звук паузы - тишина, как в окне сверки эха у настоящего канала.
+    private static readonly ConditionalWeakTable<float[], object> Pauses = new();
 
     private long _position;
     private DetectedPhrase? _held;
@@ -48,10 +47,22 @@ internal sealed class HoldingDetector : IVoiceActivityDetector
     /// </summary>
     public TimeSpan? SpeakingSince => _held?.Start;
 
+    /// <summary>
+    /// Пауза: тишина, которая фразой не становится и закрывает удержанную.
+    /// </summary>
+    public static float[] Pause(int length)
+    {
+        var samples = new float[length];
+        Pauses.Add(samples, samples);
+        return samples;
+    }
+
     public IReadOnlyList<DetectedPhrase> Accept(ReadOnlyMemory<float> samples)
     {
         DetectedPhrase? previous = _held;
-        bool pause = samples.Length > 0 && float.IsNegativeInfinity(samples.Span[0]);
+        bool pause = MemoryMarshal.TryGetArray(samples, out ArraySegment<float> segment)
+            && segment.Array is not null
+            && Pauses.TryGetValue(segment.Array, out _);
         _held = pause ? null : new DetectedPhrase(SpeechAudio.Duration(_position), samples);
         _position += samples.Length;
         return previous is null ? [] : [previous];
@@ -92,7 +103,7 @@ internal sealed class ScriptedSource(IReadOnlyList<AudioChunk> chunks, bool endl
     /// Пауза для <see cref="HoldingDetector"/>.
     /// </summary>
     public static AudioChunk Pause(Channel channel, int seconds) =>
-        new(channel, Enumerable.Repeat(HoldingDetector.PauseSample, SpeechAudio.SampleRate * seconds).ToArray());
+        new(channel, HoldingDetector.Pause(SpeechAudio.SampleRate * seconds));
 
     public async IAsyncEnumerable<AudioChunk> Read([EnumeratorCancellation] CancellationToken cancellationToken)
     {
@@ -113,5 +124,37 @@ internal sealed class ScriptedSource(IReadOnlyList<AudioChunk> chunks, bool endl
         {
             await Task.Delay(Timeout.Infinite, cancellationToken);
         }
+    }
+}
+
+/// <summary>
+/// Синтетический звук для сверки эха: шум с фиксированным зерном и его ослабленная сдвинутая копия.
+/// </summary>
+internal static class SyntheticSound
+{
+    public static float[] Noise(int seed, int length)
+    {
+        var random = new Random(seed);
+        return [.. Enumerable.Range(0, length).Select(_ => (float)(random.NextDouble() - 0.5))];
+    }
+
+    /// <summary>
+    /// Звук <paramref name="others"/>, позже на <paramref name="delayMilliseconds"/> (минус - раньше), с шумом
+    /// микрофона в <paramref name="noise"/> от уровня копии.
+    /// </summary>
+    public static float[] Echo(float[] others, int delayMilliseconds, float gain, float noise = 0.2f)
+    {
+        int delay = SpeechAudio.SampleRate * delayMilliseconds / 1000;
+        float[] microphone = Noise(seed: 3, others.Length);
+        var echo = new float[others.Length];
+
+        for (int index = 0; index < echo.Length; index++)
+        {
+            int source = index - delay;
+            float copy = source >= 0 && source < others.Length ? others[source] : 0;
+            echo[index] = (gain * copy) + (Math.Abs(gain) * noise * microphone[index]);
+        }
+
+        return echo;
     }
 }
