@@ -89,6 +89,101 @@ public sealed class RecordingPauseTests : IDisposable
     }
 
     [Fact]
+    public async Task Audio_WhenMicrophoneOffThenOn_GivesSilenceOnlyForMeChannelWhileOff()
+    {
+        AudioChunk before = Chunk(Channel.Me, 0.5f);
+        AudioChunk muted = Chunk(Channel.Me, 0.3f, -0.7f, 0.9f);
+        AudioChunk others = Chunk(Channel.Others, 0.25f, 0.5f);
+        AudioChunk after = Chunk(Channel.Me, -0.5f);
+
+        IReadOnlyList<AudioChunk> read = await ReadAll(new PausableAudioSource(
+            Steps(
+                () => before,
+                () =>
+                {
+                    _pause.MicrophoneOff = true;
+                    return muted;
+                },
+                () => others,
+                () =>
+                {
+                    _pause.MicrophoneOff = false;
+                    return after;
+                }),
+            _pause));
+
+        read.Count.ShouldBe(4);
+        read[0].ShouldBe(before);
+        read[1].Channel.ShouldBe(Channel.Me);
+        read[1].Samples.ToArray().ShouldBe([0f, 0f, 0f]);
+        read[2].ShouldBe(others);
+        read[3].ShouldBe(after);
+    }
+
+    [Fact]
+    public async Task Audio_WhenPausedOverMicrophoneOff_KeepsMeSilentAfterResume()
+    {
+        _pause.MicrophoneOff = true;
+        AudioChunk pausedOthers = Chunk(Channel.Others, 0.4f);
+        AudioChunk me = Chunk(Channel.Me, 0.5f);
+        AudioChunk others = Chunk(Channel.Others, 0.25f);
+
+        IReadOnlyList<AudioChunk> read = await ReadAll(new PausableAudioSource(
+            Steps(
+                () =>
+                {
+                    _pause.Paused = true;
+                    return pausedOthers;
+                },
+                () =>
+                {
+                    _pause.Paused = false;
+                    return me;
+                },
+                () => others),
+            _pause));
+
+        read[0].Samples.ToArray().ShouldBe([0f]);
+        read[1].Channel.ShouldBe(Channel.Me);
+        read[1].Samples.ToArray().ShouldBe([0f]);
+        read[2].ShouldBe(others);
+    }
+
+    [Fact]
+    public async Task Audio_WhenRecordedToWavWithMicrophoneOff_WritesSilenceOnlyInMeChannel()
+    {
+        string path = Path.Combine(_directory, "audio.wav");
+        float[] sound = [0.5f, 0.5f];
+        var recording = new WavRecordingAudioSource(
+            new PausableAudioSource(
+                Steps(
+                    () => new AudioChunk(Channel.Me, sound),
+                    () => new AudioChunk(Channel.Others, sound),
+                    () =>
+                    {
+                        _pause.MicrophoneOff = true;
+                        return new AudioChunk(Channel.Me, sound);
+                    },
+                    () => new AudioChunk(Channel.Others, sound),
+                    () =>
+                    {
+                        _pause.MicrophoneOff = false;
+                        return new AudioChunk(Channel.Me, sound);
+                    },
+                    () => new AudioChunk(Channel.Others, sound)),
+                _pause),
+            path);
+
+        _ = await ReadAll(recording);
+
+        float[][] frames = ReadFrames(path);
+        frames.Length.ShouldBe(6);
+        frames.Select(frame => frame[0] > 0.4f).ShouldBe([true, true, false, false, true, true]);
+        frames.Select(frame => frame[1] > 0.4f).ShouldAllBe(audible => audible);
+        frames[2..4].Select(frame => frame[0]).ShouldAllBe(sample => sample == 0f);
+    }
+
+    [Fact]
     public void Screen_WhenPausedThenResumed_GivesLastFrameWithoutCapturingAndCapturesAfter()
     {
         var monitor = new CountingScreen();
