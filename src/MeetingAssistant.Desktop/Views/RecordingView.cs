@@ -303,7 +303,7 @@ internal sealed class RecordingView : UserControl
     }
 
     /// <summary>
-    /// Блок транскрипта. Высота строки задана, а отступа между блоками нет: шаг строк на границе блоков тот же.
+    /// Блок транскрипта: до <see cref="LinesPerBlock"/> строк, выделяется и копируется.
     /// </summary>
     private static SelectableTextBlock NewBlock()
     {
