@@ -23,11 +23,12 @@ internal sealed class RecordingView : UserControl
     private const string OthersSpeaker = "Собеседники";
     private const string OthersShort = "С";
 
-    // Выделение мышью живёт внутри одного блока. Один текст раскладывается целиком на каждую новую строку, блок
-    // ограничивает раскладку последним блоком (docs/decisions.md, «Почему транскрипт окна - блоки по 20 строк»).
+    // Выделение мышью живёт внутри одного блока. Один текст на весь транскрипт раскладывался бы целиком на каждую
+    // новую строку; блоки ограничивают раскладку последним блоком (docs/decisions.md, «Почему транскрипт окна - блоки
+    // по 20 строк»).
     internal const int LinesPerBlock = 20;
 
-    // Разрядка строк вместо прежних 6 px между фразами; шаг на границе блоков тот же, что внутри блока.
+    // Разрядка строк задаёт шаг транскрипта; отступов между блоками нет, поэтому шаг на границе тот же.
     private const double TranscriptLineHeight = 19;
 
     private readonly TextBlock _state = new() { Foreground = Ui.Text, FontSize = 13 };
@@ -326,15 +327,9 @@ internal sealed class RecordingView : UserControl
     /// </summary>
     private static ContextMenu CopyMenu(SelectableTextBlock text)
     {
-        var copy = new MenuItem { Header = "Копировать", IsEnabled = false };
+        var copy = new MenuItem { Header = "Копировать" };
+        copy[!MenuItem.IsEnabledProperty] = text[!SelectableTextBlock.CanCopyProperty];
         copy.Click += (_, _) => text.Copy();
-        text.PropertyChanged += (_, change) =>
-        {
-            if (change.Property == SelectableTextBlock.SelectionStartProperty || change.Property == SelectableTextBlock.SelectionEndProperty)
-            {
-                copy.IsEnabled = text.SelectionEnd != text.SelectionStart;
-            }
-        };
         return new ContextMenu { Items = { copy } };
     }
 

@@ -320,26 +320,58 @@ public sealed class RecordingViewTests
 
     // Блоки из дерева, а не прежние ссылки: отсоединённый блок хранит выделение и пересоздание не выдал бы.
     [Fact]
-    public Task Update_KeepsSelectionInLastBlockAndInEarlierOne() => InWindow((window, view, transcript) =>
+    public Task Update_KeepsSelectionInBothBlocksWhenNewBlockOpens() => InWindow((window, view, transcript) =>
     {
-        Show(window, view, 1, RecordingView.LinesPerBlock + 3);
+        Show(window, view, 1, RecordingView.LinesPerBlock * 2);
         SelectableTextBlock first = Blocks(transcript)[0];
-        SelectableTextBlock last = Blocks(transcript)[1];
+        SelectableTextBlock second = Blocks(transcript)[1];
         first.SelectionStart = 2;
         first.SelectionEnd = 30;
+        second.SelectionStart = 1;
+        second.SelectionEnd = 20;
+        string firstSelected = first.SelectedText;
+        string secondSelected = second.SelectedText;
+
+        Show(window, view, RecordingView.LinesPerBlock * 2 + 1, RecordingView.LinesPerBlock * 2 + 1);
+
+        firstSelected.ShouldNotBeEmpty();
+        secondSelected.ShouldNotBeEmpty();
+        Blocks(transcript).Count.ShouldBe(3);
+        Blocks(transcript)[0].ShouldBeSameAs(first);
+        Blocks(transcript)[1].ShouldBeSameAs(second);
+        Blocks(transcript)[0].SelectedText.ShouldBe(firstSelected);
+        Blocks(transcript)[1].SelectedText.ShouldBe(secondSelected);
+    });
+
+    [Fact]
+    public Task Update_KeepsSelectionInLastBlockWhenLineIsAppended() => InWindow((window, view, transcript) =>
+    {
+        Show(window, view, 1, RecordingView.LinesPerBlock + 3);
+        SelectableTextBlock last = Blocks(transcript)[1];
         last.SelectionStart = 1;
         last.SelectionEnd = 20;
-        string firstSelected = first.SelectedText;
-        string lastSelected = last.SelectedText;
+        string selected = last.SelectedText;
 
         Show(window, view, RecordingView.LinesPerBlock + 4, RecordingView.LinesPerBlock + 4);
 
-        firstSelected.ShouldNotBeEmpty();
-        lastSelected.ShouldNotBeEmpty();
-        Blocks(transcript)[0].ShouldBeSameAs(first);
+        selected.ShouldNotBeEmpty();
         Blocks(transcript)[1].ShouldBeSameAs(last);
-        Blocks(transcript)[0].SelectedText.ShouldBe(firstSelected);
-        Blocks(transcript)[1].SelectedText.ShouldBe(lastSelected);
+        Blocks(transcript)[1].SelectedText.ShouldBe(selected);
+    });
+
+    [Fact]
+    public Task ContextMenu_AfterSelectionCleared_DisablesCopy() => InWindow((window, view, transcript) =>
+    {
+        Show(window, view, 1, 1);
+        SelectableTextBlock block = Blocks(transcript).Single();
+        MenuItem copy = block.ContextMenu!.Items.OfType<MenuItem>().Single();
+        block.SelectAll();
+        bool enabledWithSelection = copy.IsEnabled;
+
+        block.ClearSelection();
+
+        enabledWithSelection.ShouldBeTrue();
+        copy.IsEnabled.ShouldBeFalse();
     });
 
     [Fact]
