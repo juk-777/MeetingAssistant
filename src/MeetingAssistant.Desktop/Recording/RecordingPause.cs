@@ -1,5 +1,6 @@
 using MeetingAssistant.Application.Meetings.Recording;
 using MeetingAssistant.Application.Meetings.Screen;
+using MeetingAssistant.Domain.Meetings;
 
 namespace MeetingAssistant.Desktop.Recording;
 
@@ -13,16 +14,27 @@ namespace MeetingAssistant.Desktop.Recording;
 internal sealed class RecordingPause
 {
     private bool _paused;
+    private bool _microphoneOff;
 
     public bool Paused
     {
         get => Volatile.Read(ref _paused);
         set => Volatile.Write(ref _paused, value);
     }
+
+    /// <summary>
+    /// Микрофон выключен только для записи: канал «Я» - тишина, остальное пишется. Не зависит от паузы.
+    /// </summary>
+    public bool MicrophoneOff
+    {
+        get => Volatile.Read(ref _microphoneOff);
+        set => Volatile.Write(ref _microphoneOff, value);
+    }
 }
 
 /// <summary>
-/// На паузе - тишина вместо звука: кусок того же канала и той же длины из нулей. Стоит под всеми потребителями звука,
+/// На паузе - тишина вместо звука, при выключенном микрофоне - вместо звука канала «Я»: кусок того же канала и той же
+/// длины из нулей. Стоит под всеми потребителями звука,
 /// чтобы пики окна, WAV встречи и детектор речи видели одно и то же.
 /// </summary>
 internal sealed class PausableAudioSource(IAudioSource source, RecordingPause pause) : IAudioSource
@@ -31,7 +43,8 @@ internal sealed class PausableAudioSource(IAudioSource source, RecordingPause pa
     {
         await foreach (AudioChunk chunk in source.Read(cancellationToken))
         {
-            yield return pause.Paused ? new AudioChunk(chunk.Channel, new float[chunk.Samples.Length]) : chunk;
+            bool silence = pause.Paused || (pause.MicrophoneOff && chunk.Channel == Channel.Me);
+            yield return silence ? new AudioChunk(chunk.Channel, new float[chunk.Samples.Length]) : chunk;
         }
     }
 }

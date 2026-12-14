@@ -8,15 +8,18 @@ using MeetingAssistant.Desktop.Recording;
 namespace MeetingAssistant.Desktop.Views;
 
 /// <summary>
-/// Ход записи: время, уровни каналов, последние строки, «Пауза» и «Остановить запись»; после конца - итог и «Новая
-/// встреча».
+/// Ход записи: время, уровни каналов, последние строки, «Пауза», «Выключить микрофон» и «Остановить запись»; после
+/// конца - итог и «Новая встреча».
 /// </summary>
 internal sealed class RecordingView : UserControl
 {
     private const string RecordingState = "Идёт запись";
     private const string PausedState = "Пауза: звук и экран не пишутся";
+    private const string MicrophoneOffState = "Запись идёт, микрофон выключен";
     private const string PauseText = "Пауза";
     private const string ResumeText = "Продолжить";
+    private const string MicrophoneOffText = "Выключить микрофон";
+    private const string MicrophoneOnText = "Включить микрофон";
 
     private readonly TextBlock _state = new() { Foreground = Ui.Text, FontSize = 13 };
     private readonly Ellipse _dot = Ui.Dot(Ui.Red);
@@ -29,6 +32,8 @@ internal sealed class RecordingView : UserControl
     private readonly StackPanel _bottom = new() { Spacing = 12, Margin = new Thickness(0, 12, 0, 0) };
     private readonly TextBlock _note = Ui.Caption(string.Empty);
     private readonly TextBlock _problem = Ui.Caption(string.Empty, Ui.Red);
+    private bool _paused;
+    private bool _microphoneOff;
 
     /// <param name="directory">Каталог встречи.</param>
     /// <param name="microphone">Устройство «Я».</param>
@@ -44,6 +49,12 @@ internal sealed class RecordingView : UserControl
         Pause.Height = 44;
         Pause.HorizontalAlignment = HorizontalAlignment.Stretch;
         Pause.HorizontalContentAlignment = HorizontalAlignment.Center;
+        Microphone = Ui.SecondaryButton(MicrophoneOffText);
+        Microphone.Margin = default;
+        Microphone.Height = 44;
+        Microphone.HorizontalAlignment = HorizontalAlignment.Stretch;
+        Microphone.HorizontalContentAlignment = HorizontalAlignment.Center;
+        ToolTip.SetTip(Microphone, "Микрофон выключается только для записи: в программе созвона вас по-прежнему слышно");
         Stop = Ui.PrimaryButton("Остановить запись", danger: true);
         Next = Ui.PrimaryButton("Новая встреча");
         Next.IsVisible = false;
@@ -82,7 +93,7 @@ internal sealed class RecordingView : UserControl
 
         var top = new StackPanel { Spacing = 12, Children = { Ui.Header("Запись встречи", Ui.Pill(_state, _dot), themeButton), levels } };
         DockPanel.SetDock(top, Dock.Top);
-        _bottom.Children.Add(Pause);
+        _bottom.Children.Add(Buttons(Pause, Microphone));
         _bottom.Children.Add(Stop);
         _bottom.Children.Add(Next);
         _bottom.Children.Add(_note);
@@ -102,6 +113,8 @@ internal sealed class RecordingView : UserControl
     }
 
     public Button Pause { get; }
+
+    public Button Microphone { get; }
 
     public Button Stop { get; }
 
@@ -136,18 +149,29 @@ internal sealed class RecordingView : UserControl
     /// </summary>
     public void ShowPaused(bool paused)
     {
+        _paused = paused;
         Pause.Content = paused ? ResumeText : PauseText;
-        _state.Text = paused ? PausedState : RecordingState;
-        _dot.Fill = paused ? Ui.Amber : Ui.Red;
+        ShowRecordingState();
     }
 
     /// <summary>
-    /// Остановка идёт: последние фразы дописываются. Кнопка паузы выключается вместе с остановкой: нажатая во время
-    /// остановки, она затёрла бы строку остановки.
+    /// Микрофон выключен или включён: кнопка зовёт к обратному, строка состояния говорит, что канал «Я» не пишется.
+    /// </summary>
+    public void ShowMicrophoneOff(bool off)
+    {
+        _microphoneOff = off;
+        Microphone.Content = off ? MicrophoneOnText : MicrophoneOffText;
+        ShowRecordingState();
+    }
+
+    /// <summary>
+    /// Остановка идёт: последние фразы дописываются. Кнопки паузы и микрофона выключаются вместе с остановкой:
+    /// нажатые во время остановки, они затёрли бы строку остановки.
     /// </summary>
     public void ShowStopping(string text)
     {
         Pause.IsEnabled = false;
+        Microphone.IsEnabled = false;
         Stop.IsEnabled = false;
         _state.Text = text;
         _dot.Fill = Ui.Amber;
@@ -159,6 +183,7 @@ internal sealed class RecordingView : UserControl
     public void ShowFinished(string summary, string? failure)
     {
         Pause.IsVisible = false;
+        Microphone.IsVisible = false;
         Stop.IsVisible = false;
         _state.Text = failure is null ? "Запись закончилась" : "Запись прервана";
         _dot.Fill = failure is null ? Ui.Green : Ui.Red;
@@ -166,6 +191,27 @@ internal sealed class RecordingView : UserControl
         _others.Value = 0;
         _bottom.Children.Insert(0, Ui.Card("Итог", Ui.Caption(failure is null ? summary : $"{failure}\n{summary}", Ui.Text)));
         Next.IsVisible = true;
+    }
+
+    /// <summary>
+    /// Строка состояния и точка по двум независимым флагам: пауза важнее выключенного микрофона.
+    /// </summary>
+    private void ShowRecordingState()
+    {
+        _state.Text = _paused ? PausedState : _microphoneOff ? MicrophoneOffState : RecordingState;
+        _dot.Fill = _paused ? Ui.Amber : Ui.Red;
+    }
+
+    /// <summary>
+    /// Две кнопки в одной строке пополам.
+    /// </summary>
+    private static Grid Buttons(Button left, Button right)
+    {
+        var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,*"), ColumnSpacing = 8 };
+        Grid.SetColumn(right, 1);
+        grid.Children.Add(left);
+        grid.Children.Add(right);
+        return grid;
     }
 
     /// <summary>

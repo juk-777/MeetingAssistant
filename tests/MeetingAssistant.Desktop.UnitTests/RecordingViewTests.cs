@@ -152,6 +152,75 @@ public sealed class RecordingViewTests
     });
 
     [Fact]
+    public Task ShowMicrophoneOff_SwitchesButtonAndStateBackAndForth() => InWindow((window, view, _) =>
+    {
+        view.ShowMicrophoneOff(true);
+        Settle(window);
+        string offButton = (string)view.Microphone.Content!;
+        bool offStateShown = ShownTexts(window).Contains("Запись идёт, микрофон выключен");
+
+        view.ShowMicrophoneOff(false);
+        Settle(window);
+
+        offButton.ShouldBe("Включить микрофон");
+        offStateShown.ShouldBeTrue();
+        view.Microphone.Content.ShouldBe("Выключить микрофон");
+        ShownTexts(window).ShouldContain("Идёт запись");
+        ShownTexts(window).ShouldNotContain("Запись идёт, микрофон выключен");
+    });
+
+    [Fact]
+    public Task ShowPaused_OverMicrophoneOff_ShowsPauseThenMicrophoneOffAfterResume() => InWindow((window, view, _) =>
+    {
+        view.ShowMicrophoneOff(true);
+        view.ShowPaused(true);
+        Settle(window);
+        string[] paused = ShownTexts(window);
+
+        view.ShowPaused(false);
+        Settle(window);
+        string[] resumed = ShownTexts(window);
+
+        paused.ShouldContain("Пауза: звук и экран не пишутся");
+        paused.ShouldNotContain("Запись идёт, микрофон выключен");
+        resumed.ShouldContain("Запись идёт, микрофон выключен");
+        resumed.ShouldNotContain("Пауза: звук и экран не пишутся");
+    });
+
+    [Fact]
+    public Task ShowMicrophoneOff_WhenPaused_KeepsPauseState() => InWindow((window, view, _) =>
+    {
+        view.ShowPaused(true);
+
+        view.ShowMicrophoneOff(true);
+        Settle(window);
+
+        ShownTexts(window).ShouldContain("Пауза: звук и экран не пишутся");
+        ShownTexts(window).ShouldNotContain("Запись идёт, микрофон выключен");
+    });
+
+    [Fact]
+    public Task ShowStopping_DisablesMicrophone() => InWindow((window, view, _) =>
+    {
+        view.ShowMicrophoneOff(true);
+
+        view.ShowStopping("Останавливаю запись");
+        Settle(window);
+
+        view.Microphone.IsEnabled.ShouldBeFalse();
+        ShownTexts(window).ShouldContain("Останавливаю запись");
+    });
+
+    [Fact]
+    public Task ShowFinished_HidesMicrophone() => InWindow((window, view, _) =>
+    {
+        view.ShowFinished("Строк: 0", null);
+        Settle(window);
+
+        view.Microphone.IsEffectivelyVisible.ShouldBeFalse();
+    });
+
+    [Fact]
     public Task ShowFinished_HidesPause() => InWindow((window, view, _) =>
     {
         view.ShowFinished("Строк: 0", null);

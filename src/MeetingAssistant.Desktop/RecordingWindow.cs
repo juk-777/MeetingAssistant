@@ -276,6 +276,12 @@ internal sealed class RecordingWindow : Window
             view.ShowPaused(started.Pause.Paused);
         };
 
+        view.Microphone.Click += (_, _) =>
+        {
+            started.Pause.MicrophoneOff = !started.Pause.MicrophoneOff;
+            view.ShowMicrophoneOff(started.Pause.MicrophoneOff);
+        };
+
         var recording = new CancellationTokenSource();
         _recording = recording;
         view.Stop.Click += (_, _) =>
