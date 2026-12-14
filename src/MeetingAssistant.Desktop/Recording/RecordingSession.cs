@@ -211,7 +211,8 @@ internal sealed class RecordingSession : IDisposable
 
         form.MarkStarted();
 
-        // Пауза и выключенный микрофон - под всеми потребителями звука: пики окна и WAV встречи видят ту же тишину, что детектор речи.
+        // Пауза и выключенный микрофон - под всеми потребителями звука: пики окна и WAV встречи видят ту же тишину,
+        // что детектор речи.
         IAudioSource source = capture.RecordToMeeting(
             new LevelMeterAudioSource(new PausableAudioSource(devices.Value.Source, pause), Progress));
         return Result.Success(
