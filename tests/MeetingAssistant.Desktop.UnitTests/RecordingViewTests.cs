@@ -291,7 +291,7 @@ public sealed class RecordingViewTests
     });
 
     [Fact]
-    public Task Selection_AcrossLines_CopiesShortSpeakerAndLineBreaks() => InWindow(async (window, view, transcript) =>
+    public Task Selection_AcrossLines_CopiesShortSpeakerAndLineBreaks() => InWindow((window, view, transcript) =>
     {
         view.Update(TimeSpan.Zero, new ProgressSnapshot(0.5f, 0.5f, 3, ["Собеседники: раз", "Я: два", "Собеседники: три"]));
         Settle(window);
@@ -302,8 +302,10 @@ public sealed class RecordingViewTests
 
         string expected = "С: раз\nЯ: два\nС: три";
         block.SelectedText.Replace("\r", string.Empty, StringComparison.Ordinal).ShouldBe(expected);
-        string? copied = await TopLevel.GetTopLevel(block)!.Clipboard!.TryGetTextAsync();
-        copied!.Replace("\r", string.Empty, StringComparison.Ordinal).ShouldBe(expected);
+        Task<string?> read = TopLevel.GetTopLevel(block)!.Clipboard!.TryGetTextAsync();
+        Dispatcher.UIThread.RunJobs();
+        read.IsCompletedSuccessfully.ShouldBeTrue();
+        read.Result!.Replace("\r", string.Empty, StringComparison.Ordinal).ShouldBe(expected);
     });
 
     [Fact]
@@ -366,13 +368,7 @@ public sealed class RecordingViewTests
             .Select(text => text.Text ?? string.Empty),
     ];
 
-    private static Task InWindow(Action<Window, RecordingView, ScrollViewer> test) => InWindow((window, view, transcript) =>
-    {
-        test(window, view, transcript);
-        return Task.CompletedTask;
-    });
-
-    private static Task InWindow(Func<Window, RecordingView, ScrollViewer, Task> test) => HeadlessUi.Run(async () =>
+    private static Task InWindow(Action<Window, RecordingView, ScrollViewer> test) => HeadlessUi.Run(() =>
     {
         var view = new RecordingView("/tmp/meeting", "Микрофон", "Динамики", null, new Button());
         var window = new Window { Width = 540, Height = WindowHeight, Content = view };
@@ -380,7 +376,7 @@ public sealed class RecordingViewTests
 
         try
         {
-            await test(window, view, window.GetVisualDescendants().OfType<ScrollViewer>().First());
+            test(window, view, window.GetVisualDescendants().OfType<ScrollViewer>().First());
         }
         finally
         {

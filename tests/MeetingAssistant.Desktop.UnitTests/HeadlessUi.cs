@@ -23,11 +23,6 @@ internal static class HeadlessUi
     /// </summary>
     public static Task Run(Action action) => Session.Dispatch(action, TestContext.Current.CancellationToken);
 
-    /// <summary>
-    /// Действие с ожиданием - в потоке интерфейса сессии.
-    /// </summary>
-    public static Task Run(Func<Task> action) => Session.Dispatch(action, TestContext.Current.CancellationToken);
-
     private sealed class TestApp : Avalonia.Application
     {
         public override void Initialize() => Styles.Add(new FluentTheme());
