@@ -1,7 +1,10 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Documents;
+using Avalonia.Headless;
+using Avalonia.Input;
 using Avalonia.Input.Platform;
+using Avalonia.Interactivity;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeetingAssistant.Desktop.Recording;
@@ -302,10 +305,7 @@ public sealed class RecordingViewTests
 
         string expected = "С: раз\nЯ: два\nС: три";
         block.SelectedText.Replace("\r", string.Empty, StringComparison.Ordinal).ShouldBe(expected);
-        Task<string?> read = TopLevel.GetTopLevel(block)!.Clipboard!.TryGetTextAsync();
-        Dispatcher.UIThread.RunJobs();
-        read.IsCompletedSuccessfully.ShouldBeTrue();
-        read.Result!.Replace("\r", string.Empty, StringComparison.Ordinal).ShouldBe(expected);
+        ClipboardText(block).ShouldBe(expected);
     });
 
     [Fact]
@@ -318,6 +318,7 @@ public sealed class RecordingViewTests
         menu.Items.OfType<MenuItem>().Select(item => item.Header).ShouldBe(["Копировать"]);
     });
 
+    // Блоки из дерева, а не прежние ссылки: отсоединённый блок хранит выделение и пересоздание не выдал бы.
     [Fact]
     public Task Update_KeepsSelectionInLastBlockAndInEarlierOne() => InWindow((window, view, transcript) =>
     {
@@ -334,23 +335,89 @@ public sealed class RecordingViewTests
         Show(window, view, RecordingView.LinesPerBlock + 4, RecordingView.LinesPerBlock + 4);
 
         firstSelected.ShouldNotBeEmpty();
-        first.SelectedText.ShouldBe(firstSelected);
-        last.SelectedText.ShouldBe(lastSelected);
+        lastSelected.ShouldNotBeEmpty();
+        Blocks(transcript)[0].ShouldBeSameAs(first);
+        Blocks(transcript)[1].ShouldBeSameAs(last);
+        Blocks(transcript)[0].SelectedText.ShouldBe(firstSelected);
+        Blocks(transcript)[1].SelectedText.ShouldBe(lastSelected);
     });
 
     [Fact]
-    public Task Update_WhenBlockIsFull_KeepsSelectionInIt() => InWindow((window, view, transcript) =>
+    public Task ContextMenuCopy_PutsSelectionToClipboard() => InWindow((window, view, transcript) =>
+    {
+        view.Update(TimeSpan.Zero, new ProgressSnapshot(0.5f, 0.5f, 2, ["Собеседники: раз", "Я: два"]));
+        Settle(window);
+        SelectableTextBlock block = Blocks(transcript).Single();
+        MenuItem copy = block.ContextMenu!.Items.OfType<MenuItem>().Single();
+        block.SelectAll();
+
+        copy.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+
+        ClipboardText(block).ShouldBe("С: раз\nЯ: два");
+    });
+
+    [Fact]
+    public Task ContextMenu_WithoutSelection_DisablesCopy() => InWindow((window, view, transcript) =>
+    {
+        Show(window, view, 1, 1);
+        SelectableTextBlock block = Blocks(transcript).Single();
+        MenuItem copy = block.ContextMenu!.Items.OfType<MenuItem>().Single();
+
+        copy.IsEnabled.ShouldBeFalse();
+    });
+
+    [Fact]
+    public Task ContextMenu_WithSelection_EnablesCopy() => InWindow((window, view, transcript) =>
+    {
+        Show(window, view, 1, 1);
+        SelectableTextBlock block = Blocks(transcript).Single();
+        MenuItem copy = block.ContextMenu!.Items.OfType<MenuItem>().Single();
+        block.SelectAll();
+
+        copy.IsEnabled.ShouldBeTrue();
+    });
+
+    [Fact]
+    public Task CtrlC_InFocusedBlock_CopiesSelection() => InWindow((window, view, transcript) =>
+    {
+        view.Update(TimeSpan.Zero, new ProgressSnapshot(0.5f, 0.5f, 2, ["Собеседники: раз", "Я: два"]));
+        Settle(window);
+        SelectableTextBlock block = Blocks(transcript).Single();
+        block.Focus();
+        block.SelectAll();
+
+        window.KeyPressQwerty(PhysicalKey.C, RawInputModifiers.Control);
+
+        ClipboardText(block).ShouldBe("С: раз\nЯ: два");
+    });
+
+    [Fact]
+    public Task Blocks_AreNotTabStops() => InWindow((window, view, transcript) =>
+    {
+        Show(window, view, 1, RecordingView.LinesPerBlock + 1);
+
+        Blocks(transcript).ShouldAllBe(block => !block.IsTabStop && block.Focusable);
+    });
+
+    [Fact]
+    public Task Update_WhenNewLineOpensBlock_KeepsNewestInView() => InWindow((window, view, transcript) =>
     {
         Show(window, view, 1, RecordingView.LinesPerBlock);
-        SelectableTextBlock block = Blocks(transcript).Single();
-        block.SelectionStart = 3;
-        block.SelectionEnd = 40;
-        string selected = block.SelectedText;
+        transcript.Offset.Y.ShouldBe(MaxOffset(transcript), 1);
 
         Show(window, view, RecordingView.LinesPerBlock + 1, RecordingView.LinesPerBlock + 1);
 
-        block.SelectedText.ShouldBe(selected);
+        Blocks(transcript).Count.ShouldBe(2);
+        transcript.Offset.Y.ShouldBe(MaxOffset(transcript), 1);
     });
+
+    private static string ClipboardText(Control control)
+    {
+        Task<string?> read = TopLevel.GetTopLevel(control)!.Clipboard!.TryGetTextAsync();
+        Dispatcher.UIThread.RunJobs();
+        read.IsCompletedSuccessfully.ShouldBeTrue();
+        return read.Result!.Replace("\r", string.Empty, StringComparison.Ordinal);
+    }
 
     private static List<SelectableTextBlock> Blocks(ScrollViewer transcript) =>
         [.. ((StackPanel)transcript.Content!).Children.OfType<SelectableTextBlock>()];

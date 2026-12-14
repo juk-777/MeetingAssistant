@@ -23,11 +23,12 @@ internal sealed class RecordingView : UserControl
     private const string OthersSpeaker = "Собеседники";
     private const string OthersShort = "С";
 
-    // Выделение мышью живёт внутри одного блока. Один блок на весь транскрипт пересчитывал бы раскладку всего текста
-    // при каждой новой строке (на 2000 строках - сотни миллисекунд при тике окна в 100 мс), а блоки по 20 строк
-    // пересчитывает только последний.
+    // Выделение мышью живёт внутри одного блока. Один текст раскладывается целиком на каждую новую строку, блок
+    // ограничивает раскладку последним блоком (docs/decisions.md, «Почему транскрипт окна - блоки по 20 строк»).
     internal const int LinesPerBlock = 20;
-    private const double LineHeight = 19;
+
+    // Разрядка строк вместо прежних 6 px между фразами; шаг на границе блоков тот же, что внутри блока.
+    private const double TranscriptLineHeight = 19;
 
     private readonly TextBlock _state = new() { Foreground = Ui.Text, FontSize = 13 };
     private readonly Ellipse _dot = Ui.Dot(Ui.Red);
@@ -310,7 +311,8 @@ internal sealed class RecordingView : UserControl
             TextWrapping = TextWrapping.Wrap,
             Foreground = Ui.Text,
             FontSize = 13,
-            LineHeight = LineHeight,
+            LineHeight = TranscriptLineHeight,
+            IsTabStop = false,
             // Выделенное - белым по фону выделения: цвет говорящего «С» совпадает с фоном и пропал бы.
             SelectionForegroundBrush = Brushes.White,
             Inlines = [],
@@ -324,11 +326,16 @@ internal sealed class RecordingView : UserControl
     /// </summary>
     private static ContextMenu CopyMenu(SelectableTextBlock text)
     {
-        var copy = new MenuItem { Header = "Копировать" };
-        var menu = new ContextMenu { Items = { copy } };
+        var copy = new MenuItem { Header = "Копировать", IsEnabled = false };
         copy.Click += (_, _) => text.Copy();
-        menu.Opening += (_, _) => copy.IsEnabled = text.SelectionEnd != text.SelectionStart;
-        return menu;
+        text.PropertyChanged += (_, change) =>
+        {
+            if (change.Property == SelectableTextBlock.SelectionStartProperty || change.Property == SelectableTextBlock.SelectionEndProperty)
+            {
+                copy.IsEnabled = text.SelectionEnd != text.SelectionStart;
+            }
+        };
+        return new ContextMenu { Items = { copy } };
     }
 
     /// <summary>
