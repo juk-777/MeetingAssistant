@@ -311,6 +311,8 @@ internal sealed class RecordingView : UserControl
             Foreground = Ui.Text,
             FontSize = 13,
             LineHeight = LineHeight,
+            // Выделенное - белым по фону выделения: цвет говорящего «С» совпадает с фоном и пропал бы.
+            SelectionForegroundBrush = Brushes.White,
             Inlines = [],
         };
         block.ContextMenu = CopyMenu(block);
