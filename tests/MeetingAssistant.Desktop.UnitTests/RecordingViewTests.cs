@@ -157,7 +157,7 @@ public sealed class RecordingViewTests
         view.ShowMicrophoneOff(true);
         Settle(window);
         string offButton = (string)view.Microphone.Content!;
-        bool offStateShown = ShownTexts(window).Contains("Запись идёт, микрофон выключен");
+        bool offStateShown = ShownTexts(window).Contains("Микрофон выключен");
 
         view.ShowMicrophoneOff(false);
         Settle(window);
@@ -166,7 +166,7 @@ public sealed class RecordingViewTests
         offStateShown.ShouldBeTrue();
         view.Microphone.Content.ShouldBe("Выключить микрофон");
         ShownTexts(window).ShouldContain("Идёт запись");
-        ShownTexts(window).ShouldNotContain("Запись идёт, микрофон выключен");
+        ShownTexts(window).ShouldNotContain("Микрофон выключен");
     });
 
     [Fact]
@@ -182,8 +182,8 @@ public sealed class RecordingViewTests
         string[] resumed = ShownTexts(window);
 
         paused.ShouldContain("Пауза: звук и экран не пишутся");
-        paused.ShouldNotContain("Запись идёт, микрофон выключен");
-        resumed.ShouldContain("Запись идёт, микрофон выключен");
+        paused.ShouldNotContain("Микрофон выключен");
+        resumed.ShouldContain("Микрофон выключен");
         resumed.ShouldNotContain("Пауза: звук и экран не пишутся");
     });
 
@@ -196,7 +196,7 @@ public sealed class RecordingViewTests
         Settle(window);
 
         ShownTexts(window).ShouldContain("Пауза: звук и экран не пишутся");
-        ShownTexts(window).ShouldNotContain("Запись идёт, микрофон выключен");
+        ShownTexts(window).ShouldNotContain("Микрофон выключен");
     });
 
     [Fact]

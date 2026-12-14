@@ -15,7 +15,7 @@ internal sealed class RecordingView : UserControl
 {
     private const string RecordingState = "Идёт запись";
     private const string PausedState = "Пауза: звук и экран не пишутся";
-    private const string MicrophoneOffState = "Запись идёт, микрофон выключен";
+    private const string MicrophoneOffState = "Микрофон выключен";
     private const string PauseText = "Пауза";
     private const string ResumeText = "Продолжить";
     private const string MicrophoneOffText = "Выключить микрофон";
