@@ -179,7 +179,7 @@ public sealed class RecordingPauseTests : IDisposable
         float[][] frames = ReadFrames(path);
         frames.Length.ShouldBe(6);
         frames.Select(frame => frame[0] > 0.4f).ShouldBe([true, true, false, false, true, true]);
-        frames.Select(frame => frame[1] > 0.4f).ShouldAllBe(sound => sound);
+        frames.Select(frame => frame[1] > 0.4f).ShouldAllBe(audible => audible);
         frames[2..4].Select(frame => frame[0]).ShouldAllBe(sample => sample == 0f);
     }
 
