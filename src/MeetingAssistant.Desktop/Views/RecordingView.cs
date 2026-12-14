@@ -32,6 +32,7 @@ internal sealed class RecordingView : UserControl
     private readonly StackPanel _bottom = new() { Spacing = 12, Margin = new Thickness(0, 12, 0, 0) };
     private readonly TextBlock _note = Ui.Caption(string.Empty);
     private readonly TextBlock _problem = Ui.Caption(string.Empty, Ui.Red);
+    private readonly Grid _switches;
     private bool _paused;
     private bool _microphoneOff;
 
@@ -93,7 +94,8 @@ internal sealed class RecordingView : UserControl
 
         var top = new StackPanel { Spacing = 12, Children = { Ui.Header("Запись встречи", Ui.Pill(_state, _dot), themeButton), levels } };
         DockPanel.SetDock(top, Dock.Top);
-        _bottom.Children.Add(Buttons(Pause, Microphone));
+        _switches = Buttons(Pause, Microphone);
+        _bottom.Children.Add(_switches);
         _bottom.Children.Add(Stop);
         _bottom.Children.Add(Next);
         _bottom.Children.Add(_note);
@@ -182,8 +184,8 @@ internal sealed class RecordingView : UserControl
     /// </summary>
     public void ShowFinished(string summary, string? failure)
     {
-        Pause.IsVisible = false;
-        Microphone.IsVisible = false;
+        // Прячется вся строка: пустая строка оставила бы в нижней панели лишний отступ над «Новая встреча».
+        _switches.IsVisible = false;
         Stop.IsVisible = false;
         _state.Text = failure is null ? "Запись закончилась" : "Запись прервана";
         _dot.Fill = failure is null ? Ui.Green : Ui.Red;

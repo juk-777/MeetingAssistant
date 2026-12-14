@@ -211,7 +211,7 @@ internal sealed class RecordingSession : IDisposable
 
         form.MarkStarted();
 
-        // Пауза - под всеми потребителями звука: пики окна и WAV встречи видят ту же тишину, что детектор речи.
+        // Пауза и выключенный микрофон - под всеми потребителями звука: пики окна и WAV встречи видят ту же тишину, что детектор речи.
         IAudioSource source = capture.RecordToMeeting(
             new LevelMeterAudioSource(new PausableAudioSource(devices.Value.Source, pause), Progress));
         return Result.Success(
@@ -276,7 +276,7 @@ internal sealed class RecordingSession : IDisposable
 /// <param name="SystemSound">Устройство «Собеседников».</param>
 /// <param name="Directory">Каталог встречи.</param>
 /// <param name="Warning">Что не удалось, хотя запись идёт; <see langword="null"/> — всё удалось.</param>
-/// <param name="Pause">Пауза этой записи: включает окно, слушают звук и экран.</param>
+/// <param name="Pause">Пауза и выключенный микрофон этой записи: включает окно, слушают звук и экран.</param>
 internal sealed record StartedRecording(
     IAudioSource Source,
     IScreenSource? Screen,

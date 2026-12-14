@@ -218,6 +218,8 @@ public sealed class RecordingViewTests
         Settle(window);
 
         view.Microphone.IsEffectivelyVisible.ShouldBeFalse();
+        // Строка кнопок прячется целиком: пустая занимала бы отступ в нижней панели.
+        ((Control)view.Microphone.Parent!).IsVisible.ShouldBeFalse();
     });
 
     [Fact]
