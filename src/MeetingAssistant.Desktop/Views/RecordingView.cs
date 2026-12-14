@@ -20,6 +20,14 @@ internal sealed class RecordingView : UserControl
     private const string ResumeText = "Продолжить";
     private const string MicrophoneOffText = "Выключить микрофон";
     private const string MicrophoneOnText = "Включить микрофон";
+    private const string OthersSpeaker = "Собеседники";
+    private const string OthersShort = "С";
+
+    // Выделение мышью живёт внутри одного блока. Один блок на весь транскрипт пересчитывал бы раскладку всего текста
+    // при каждой новой строке (на 2000 строках - сотни миллисекунд при тике окна в 100 мс), а блоки по 20 строк
+    // пересчитывает только последний.
+    internal const int LinesPerBlock = 20;
+    private const double LineHeight = 19;
 
     private readonly TextBlock _state = new() { Foreground = Ui.Text, FontSize = 13 };
     private readonly Ellipse _dot = Ui.Dot(Ui.Red);
@@ -27,7 +35,7 @@ internal sealed class RecordingView : UserControl
     private readonly ProgressBar _me = Ui.Meter(Ui.Green);
     private readonly ProgressBar _others = Ui.Meter(Ui.AccentBrush);
     private readonly TextBlock _count = Ui.Caption("Фраз пока нет");
-    private readonly StackPanel _lines = new() { Spacing = 6 };
+    private readonly StackPanel _lines = new();
     private readonly ScrollViewer _transcript = new();
     private readonly StackPanel _bottom = new() { Spacing = 12, Margin = new Thickness(0, 12, 0, 0) };
     private readonly TextBlock _note = Ui.Caption(string.Empty);
@@ -35,6 +43,7 @@ internal sealed class RecordingView : UserControl
     private readonly Grid _switches;
     private bool _paused;
     private bool _microphoneOff;
+    private int _lastBlockLines;
 
     /// <param name="directory">Каталог встречи.</param>
     /// <param name="microphone">Устройство «Я».</param>
@@ -129,11 +138,25 @@ internal sealed class RecordingView : UserControl
         _others.Value = Ui.MeterValue(snapshot.OthersPeak);
         _count.Text = snapshot.Utterances == 0 ? "Фраз пока нет" : $"Распознано фраз: {snapshot.Utterances}";
 
-        // Окно держит весь транскрипт встречи: новые строки дописываются в конец, прежние не трогаются, чтобы
-        // прокрутка человека к началу встречи не сбивалась.
+        // Окно держит весь транскрипт встречи блоками по LinesPerBlock строк: новая строка дописывается в последний
+        // блок, заполненные не трогаются, чтобы прокрутка и выделение человека не сбивались.
         foreach (string line in snapshot.NewLines)
         {
-            _lines.Children.Add(Line(line));
+            if (_lines.Children.Count == 0 || _lastBlockLines == LinesPerBlock)
+            {
+                _lines.Children.Add(NewBlock());
+                _lastBlockLines = 0;
+            }
+
+            var inlines = ((SelectableTextBlock)_lines.Children[^1]).Inlines!;
+
+            if (_lastBlockLines > 0)
+            {
+                inlines.Add(new Avalonia.Controls.Documents.LineBreak());
+            }
+
+            AddLine(inlines, line);
+            _lastBlockLines++;
         }
     }
 
@@ -278,29 +301,54 @@ internal sealed class RecordingView : UserControl
     }
 
     /// <summary>
-    /// Строка транскрипта: говорящий цветом, текст рядом.
+    /// Блок транскрипта. Высота строки задана, а отступа между блоками нет: шаг строк на границе блоков тот же.
     /// </summary>
-    private static TextBlock Line(string line)
+    private static SelectableTextBlock NewBlock()
+    {
+        var block = new SelectableTextBlock
+        {
+            TextWrapping = TextWrapping.Wrap,
+            Foreground = Ui.Text,
+            FontSize = 13,
+            LineHeight = LineHeight,
+            Inlines = [],
+        };
+        block.ContextMenu = CopyMenu(block);
+        return block;
+    }
+
+    /// <summary>
+    /// Меню блока с одним пунктом по-русски.
+    /// </summary>
+    private static ContextMenu CopyMenu(SelectableTextBlock text)
+    {
+        var copy = new MenuItem { Header = "Копировать" };
+        var menu = new ContextMenu { Items = { copy } };
+        copy.Click += (_, _) => text.Copy();
+        menu.Opening += (_, _) => copy.IsEnabled = text.SelectionEnd != text.SelectionStart;
+        return menu;
+    }
+
+    /// <summary>
+    /// Строка транскрипта: говорящий цветом, текст рядом. «Собеседники» в окне - «С»: строка короче, файл встречи
+    /// остаётся прежним.
+    /// </summary>
+    private static void AddLine(Avalonia.Controls.Documents.InlineCollection inlines, string line)
     {
         int colon = line.IndexOf(':', StringComparison.Ordinal);
-        var block = new TextBlock { TextWrapping = TextWrapping.Wrap, Foreground = Ui.Text, FontSize = 13 };
 
         if (colon <= 0)
         {
-            block.Text = line;
-            return block;
+            inlines.Add(new Avalonia.Controls.Documents.Run(line));
+            return;
         }
 
         string speaker = line[..colon];
-        block.Inlines =
-        [
-            new Avalonia.Controls.Documents.Run(speaker)
-            {
-                FontWeight = FontWeight.SemiBold,
-                Foreground = speaker == "Я" ? Ui.Green : Ui.AccentBrush,
-            },
-            new Avalonia.Controls.Documents.Run(line[colon..]),
-        ];
-        return block;
+        inlines.Add(new Avalonia.Controls.Documents.Run(speaker == OthersSpeaker ? OthersShort : speaker)
+        {
+            FontWeight = FontWeight.SemiBold,
+            Foreground = speaker == "Я" ? Ui.Green : Ui.AccentBrush,
+        });
+        inlines.Add(new Avalonia.Controls.Documents.Run(line[colon..]));
     }
 }

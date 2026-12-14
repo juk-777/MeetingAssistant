@@ -1,5 +1,7 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Documents;
+using Avalonia.Input.Platform;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeetingAssistant.Desktop.Recording;
@@ -28,7 +30,7 @@ public sealed class RecordingViewTests
 
         Show(window, view, 31, 31);
 
-        ((StackPanel)transcript.Content!).Children.Count.ShouldBe(31);
+        Blocks(transcript).Sum(block => block.Inlines!.OfType<Run>().Count(run => run.Text!.StartsWith(':'))).ShouldBe(31);
         ScrollTo(window, transcript, 0);
         transcript.Offset.Y.ShouldBe(0);
     });
@@ -260,6 +262,102 @@ public sealed class RecordingViewTests
         window.GetVisualDescendants().OfType<ScrollViewer>().Count().ShouldBe(1);
     });
 
+    [Fact]
+    public Task Update_SplitsTranscriptIntoBlocksOfLimitedSize() => InWindow((window, view, transcript) =>
+    {
+        Show(window, view, 1, RecordingView.LinesPerBlock * 2 + 1);
+
+        Blocks(transcript).Select(LinesIn).ShouldBe([RecordingView.LinesPerBlock, RecordingView.LinesPerBlock, 1]);
+    });
+
+    [Fact]
+    public Task Update_ShowsOthersAsShortSpeakerAndMeAsIs() => InWindow((window, view, transcript) =>
+    {
+        view.Update(TimeSpan.Zero, new ProgressSnapshot(0.5f, 0.5f, 2, ["Собеседники: добрый день", "Я: здравствуйте"]));
+        Settle(window);
+
+        BlockText(Blocks(transcript).Single()).ShouldBe("С: добрый день\nЯ: здравствуйте");
+    });
+
+    [Fact]
+    public Task Update_ColorsSpeakers() => InWindow((window, view, transcript) =>
+    {
+        view.Update(TimeSpan.Zero, new ProgressSnapshot(0.5f, 0.5f, 2, ["Собеседники: добрый день", "Я: здравствуйте"]));
+        Settle(window);
+
+        List<Run> runs = [.. Blocks(transcript).Single().Inlines!.OfType<Run>()];
+        runs[0].Foreground.ShouldBe(Ui.AccentBrush);
+        runs[2].Foreground.ShouldBe(Ui.Green);
+    });
+
+    [Fact]
+    public Task Selection_AcrossLines_CopiesShortSpeakerAndLineBreaks() => InWindow(async (window, view, transcript) =>
+    {
+        view.Update(TimeSpan.Zero, new ProgressSnapshot(0.5f, 0.5f, 3, ["Собеседники: раз", "Я: два", "Собеседники: три"]));
+        Settle(window);
+        SelectableTextBlock block = Blocks(transcript).Single();
+
+        block.SelectAll();
+        block.Copy();
+
+        string expected = "С: раз\nЯ: два\nС: три";
+        block.SelectedText.Replace("\r", string.Empty, StringComparison.Ordinal).ShouldBe(expected);
+        string? copied = await TopLevel.GetTopLevel(block)!.Clipboard!.TryGetTextAsync();
+        copied!.Replace("\r", string.Empty, StringComparison.Ordinal).ShouldBe(expected);
+    });
+
+    [Fact]
+    public Task ContextMenu_OffersCopyInRussian() => InWindow((window, view, transcript) =>
+    {
+        Show(window, view, 1, 1);
+
+        var menu = Blocks(transcript).Single().ContextMenu!;
+
+        menu.Items.OfType<MenuItem>().Select(item => item.Header).ShouldBe(["Копировать"]);
+    });
+
+    [Fact]
+    public Task Update_KeepsSelectionInLastBlockAndInEarlierOne() => InWindow((window, view, transcript) =>
+    {
+        Show(window, view, 1, RecordingView.LinesPerBlock + 3);
+        SelectableTextBlock first = Blocks(transcript)[0];
+        SelectableTextBlock last = Blocks(transcript)[1];
+        first.SelectionStart = 2;
+        first.SelectionEnd = 30;
+        last.SelectionStart = 1;
+        last.SelectionEnd = 20;
+        string firstSelected = first.SelectedText;
+        string lastSelected = last.SelectedText;
+
+        Show(window, view, RecordingView.LinesPerBlock + 4, RecordingView.LinesPerBlock + 4);
+
+        firstSelected.ShouldNotBeEmpty();
+        first.SelectedText.ShouldBe(firstSelected);
+        last.SelectedText.ShouldBe(lastSelected);
+    });
+
+    [Fact]
+    public Task Update_WhenBlockIsFull_KeepsSelectionInIt() => InWindow((window, view, transcript) =>
+    {
+        Show(window, view, 1, RecordingView.LinesPerBlock);
+        SelectableTextBlock block = Blocks(transcript).Single();
+        block.SelectionStart = 3;
+        block.SelectionEnd = 40;
+        string selected = block.SelectedText;
+
+        Show(window, view, RecordingView.LinesPerBlock + 1, RecordingView.LinesPerBlock + 1);
+
+        block.SelectedText.ShouldBe(selected);
+    });
+
+    private static List<SelectableTextBlock> Blocks(ScrollViewer transcript) =>
+        [.. ((StackPanel)transcript.Content!).Children.OfType<SelectableTextBlock>()];
+
+    private static int LinesIn(SelectableTextBlock block) => block.Inlines!.OfType<LineBreak>().Count() + 1;
+
+    private static string BlockText(SelectableTextBlock block) => string.Concat(
+        block.Inlines!.Select(inline => inline is Run run ? run.Text : "\n"));
+
     private static string[] ShownTexts(Window window) =>
     [
         .. window.GetVisualDescendants()
@@ -268,7 +366,13 @@ public sealed class RecordingViewTests
             .Select(text => text.Text ?? string.Empty),
     ];
 
-    private static Task InWindow(Action<Window, RecordingView, ScrollViewer> test) => HeadlessUi.Run(() =>
+    private static Task InWindow(Action<Window, RecordingView, ScrollViewer> test) => InWindow((window, view, transcript) =>
+    {
+        test(window, view, transcript);
+        return Task.CompletedTask;
+    });
+
+    private static Task InWindow(Func<Window, RecordingView, ScrollViewer, Task> test) => HeadlessUi.Run(async () =>
     {
         var view = new RecordingView("/tmp/meeting", "Микрофон", "Динамики", null, new Button());
         var window = new Window { Width = 540, Height = WindowHeight, Content = view };
@@ -276,7 +380,7 @@ public sealed class RecordingViewTests
 
         try
         {
-            test(window, view, window.GetVisualDescendants().OfType<ScrollViewer>().First());
+            await test(window, view, window.GetVisualDescendants().OfType<ScrollViewer>().First());
         }
         finally
         {
